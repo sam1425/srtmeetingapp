@@ -12,6 +12,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -190,6 +191,40 @@ void setup_plugin_dock(int broker_port)
 		"background-color: #3c3836; color: #ebdbb2;"
 		"border: 1px solid #504945; border-radius: 6px; padding: 5px;");
 	layout->addWidget(s_participants_list);
+
+	layout->addSpacing(8);
+
+	/* -- SRT Sender Setup -- */
+	auto *sender_label = new QLabel("<b>Setup OBS as Client</b>", content);
+	sender_label->setStyleSheet("font-size: 13px; color: #fabd2f;");
+	layout->addWidget(sender_label);
+
+	auto *setup_btn = new QPushButton("Configure OBS Stream to iduai.duckdns.org", content);
+	setup_btn->setStyleSheet(
+		"background-color: #427b58; color: white; border-radius: 4px; padding: 6px;");
+	layout->addWidget(setup_btn);
+
+	QObject::connect(setup_btn, &QPushButton::clicked, [setup_btn]() {
+		obs_service_t *service = obs_service_create("rtmp_custom", "srt_client_service", nullptr, nullptr);
+		if (service) {
+			obs_data_t *settings = obs_data_create();
+			obs_data_set_string(settings, "server", "srt://iduai.duckdns.org:9000?streamid=publish:obs_studio");
+			obs_data_set_bool(settings, "use_auth", false);
+			obs_service_update(service, settings);
+			obs_data_release(settings);
+			
+			obs_frontend_set_streaming_service(service);
+			obs_frontend_save_streaming_service();
+			obs_service_release(service);
+			
+			setup_btn->setText("Configured! Click OBS 'Start Streaming'");
+			setup_btn->setStyleSheet(
+				"background-color: #689d6a; color: white; border-radius: 4px; padding: 6px;");
+			obs_log(LOG_INFO, "Configured OBS streaming service to SRT client mode.");
+		}
+	});
+
+	layout->addSpacing(8);
 
 	/* -- Port info -- */
 	auto *info = new QLabel(
