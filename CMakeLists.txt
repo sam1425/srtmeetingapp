@@ -17,13 +17,33 @@ add_library(${CMAKE_PROJECT_NAME} MODULE)
 find_package(libobs REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SRT REQUIRED srt)
-if(SRT_LIBRARY_DIRS)
-  target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_LIBRARY_DIRS})
+if(WIN32)
+  # On Windows, SRT is shipped inside the OBS pre-built deps bundle.
+  # find_package picks it up automatically when CMAKE_PREFIX_PATH includes
+  # the obs-deps directory (set by the bootstrap helpers).
+  find_package(SRT QUIET)
+  if(SRT_FOUND)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SRT::srt)
+  else()
+    # Fallback: locate headers/libs manually inside the OBS deps prefix.
+    find_path(SRT_INCLUDE_DIR srt/srt.h)
+    find_library(SRT_LIBRARY NAMES srt srt_static)
+    if(NOT SRT_INCLUDE_DIR OR NOT SRT_LIBRARY)
+      message(FATAL_ERROR "Could not find SRT library. Install obs-deps or set CMAKE_PREFIX_PATH.")
+    endif()
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_INCLUDE_DIR})
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_LIBRARY})
+  endif()
+else()
+  # Linux / macOS: use pkg-config as before.
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SRT REQUIRED srt)
+  if(SRT_LIBRARY_DIRS)
+    target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_LIBRARY_DIRS})
+  endif()
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_LIBRARIES})
+  target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_INCLUDE_DIRS})
 endif()
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_LIBRARIES})
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SRT_INCLUDE_DIRS})
 
 
 

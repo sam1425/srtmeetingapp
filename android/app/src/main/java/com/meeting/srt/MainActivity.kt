@@ -180,6 +180,20 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         }
 
         checkAndRequestPermissions()
+
+        // Keep screen on while connecting / streaming / reconnecting
+        lifecycleScope.launch {
+            snapshotFlow { streamState.value }.collect { state ->
+                val keep = state is StreamState.Connecting ||
+                           state is StreamState.Streaming ||
+                           state is StreamState.Reconnecting
+                if (keep) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
     }
 
     override fun onResume() {
