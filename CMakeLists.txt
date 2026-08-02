@@ -110,4 +110,5 @@ if(WIN32)
   endif()
 
   install(DIRECTORY data/ DESTINATION data USE_SOURCE_PERMISSIONS)
+  install(FILES install-windows.bat DESTINATION .)
 endif()
