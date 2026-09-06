@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <map>
+#include <mutex>
 #include <string>
 
 #include <obs-module.h>
@@ -42,6 +43,9 @@ private:
 	std::atomic<bool> automatic_mode_{true};
 	std::atomic<int> default_latency_ms_{120};
 
+	/* BRK-3/BRK-9: participant_sources_ is written from broker threads;
+	 *               protect it with a dedicated mutex. */
+	mutable std::mutex sources_mutex_;
 	std::map<std::string, std::string> participant_sources_;
 	obs_source_t *scene_source_{nullptr};
 };

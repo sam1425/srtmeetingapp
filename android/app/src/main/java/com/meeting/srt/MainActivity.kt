@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     val connectionQuality = mutableStateOf(ConnectionQuality.Good)
 
     // ── Connection / form state (survives recomposition) ────────────────
-    private var ip by mutableStateOf("iduai.duckdns.org")
+    private var ip by mutableStateOf("c0mplex.ddns.net")
     private var port by mutableStateOf("9000")
     private var name by mutableStateOf("Default")
     private var selectedProfile by mutableStateOf("High")

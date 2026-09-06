@@ -34,14 +34,18 @@ struct Participant {
 	std::atomic<SRTSOCKET> client_socket{SRT_INVALID_SOCK};
 	std::atomic<SRTSOCKET> relay_listener{SRT_INVALID_SOCK};
 	std::atomic<SRTSOCKET> obs_socket{SRT_INVALID_SOCK};
-	
+
 	int relay_port{-1};
 	int latency_ms{0};
-	
+
 	std::unique_ptr<std::thread> relay_thread;
 	std::atomic<bool> active{true};
-	
+
 	std::atomic<int> epoll_id{-1};
+
+	/* BRK-1: prevents double-cleanup when stop() and relay_loop both try
+	 *         to call cleanup_participant() on the same Participant. */
+	std::atomic<bool> cleanup_done{false};
 };
 
 /* ---------------------------------------------------------------------------
@@ -66,6 +70,7 @@ private:
 	void cleanup_participant(std::shared_ptr<Participant> p);
 
 	std::atomic<bool> running_{false};
+	std::atomic<bool> srt_initialized_{false}; /* BRK-8: track srt_startup/cleanup balance */
 	std::atomic<SRTSOCKET> listener_socket_{SRT_INVALID_SOCK};
 	std::unique_ptr<std::thread> listener_thread_;
 	std::atomic<int> listener_epoll_id_{-1};
@@ -74,6 +79,10 @@ private:
 	std::map<std::string, std::shared_ptr<Participant>> participants_;
 
 	PortPool port_pool_;
+
+	/* BRK-5: cap concurrent handle_new_publisher dispatches */
+	static constexpr int MAX_DISPATCH_THREADS = 16;
+	std::atomic<int> dispatch_count_{0};
 };
 
 extern SRTBroker s_broker;

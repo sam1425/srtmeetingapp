@@ -8,6 +8,8 @@
 
     <application
         android:label="SRT Meeting"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.srtmeetingapp"
         android:allowBackup="false">
         <activity

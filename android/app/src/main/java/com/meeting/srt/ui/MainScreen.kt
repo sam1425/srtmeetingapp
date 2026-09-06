@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -181,7 +181,7 @@ fun MainScreen(
                 }
                 RecordButton(isStreaming = isStreaming, onClick = onToggleStream)
                 IconButton(onClick = onSwitchCamera, modifier = Modifier.size(48.dp)) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "Switch Camera", tint = Color.White)
+                    Icon(imageVector = Icons.Default.Cameraswitch, contentDescription = "Switch Camera", tint = Color.White)
                 }
                 IconButton(onClick = { showLogsDialog = true }, modifier = Modifier.size(48.dp)) {
                     Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "Connection Logs", tint = MaterialTheme.colorScheme.secondary)
@@ -206,7 +206,7 @@ fun MainScreen(
                 }
                 RecordButton(isStreaming = isStreaming, onClick = onToggleStream)
                 IconButton(onClick = onSwitchCamera, modifier = Modifier.size(48.dp)) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "Switch Camera", tint = Color.White)
+                    Icon(imageVector = Icons.Default.Cameraswitch, contentDescription = "Switch Camera", tint = Color.White)
                 }
                 IconButton(onClick = { showLogsDialog = true }, modifier = Modifier.size(48.dp)) {
                     Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "Connection Logs", tint = MaterialTheme.colorScheme.secondary)
@@ -244,3 +244,5 @@ fun MainScreen(
         )
     }
 }
+
+

@@ -40,7 +40,11 @@ void obs_module_unload(void)
 
 	if (s_dock_widget) {
 		obs_frontend_remove_dock("srtMeetingControlDock");
-		delete s_dock_widget;
+		/* BRK-7: do NOT call delete directly — the widget was parented to
+		 *        main_window, so Qt will also delete it on parent destroy.
+		 *        Use deleteLater() and clear our pointer so we never touch it. */
+		s_dock_widget->setParent(nullptr);
+		s_dock_widget->deleteLater();
 		s_dock_widget = nullptr;
 	}
 	s_participants_list = nullptr;

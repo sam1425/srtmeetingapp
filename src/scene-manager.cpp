@@ -172,7 +172,15 @@ void SceneManager::init(const std::string &target_scene)
 
 void SceneManager::shutdown()
 {
-	for (auto &[name, source_name] : participant_sources_) {
+	std::map<std::string, std::string> snapshot;
+	{
+		/* BRK-3/BRK-9: hold lock only while copying, then operate outside. */
+		std::lock_guard<std::mutex> lock(sources_mutex_);
+		snapshot = participant_sources_;
+		participant_sources_.clear();
+	}
+
+	for (auto &[name, source_name] : snapshot) {
 		obs_source_t *src = obs_get_source_by_name(source_name.c_str());
 		if (src) {
 			obs_source_dec_active(src);
@@ -180,7 +188,6 @@ void SceneManager::shutdown()
 			obs_source_release(src);
 		}
 	}
-	participant_sources_.clear();
 
 	if (scene_source_) {
 		obs_source_release(scene_source_);
@@ -195,7 +202,10 @@ void SceneManager::add_participant(const std::string &name, int port)
 		return;
 	}
 
-	participant_sources_[name] = "SRT - " + name;
+	{
+		std::lock_guard<std::mutex> lock(sources_mutex_); /* BRK-3 */
+		participant_sources_[name] = "SRT - " + name;
+	}
 
 	auto *data = new AddParticipantData{name, port};
 	obs_queue_task(OBS_TASK_UI, add_participant_task, data, false);
@@ -203,11 +213,13 @@ void SceneManager::add_participant(const std::string &name, int port)
 
 void SceneManager::remove_participant(const std::string &name)
 {
-	auto it = participant_sources_.find(name);
-	if (it == participant_sources_.end())
-		return;
-
-	participant_sources_.erase(it);
+	{
+		std::lock_guard<std::mutex> lock(sources_mutex_); /* BRK-3 */
+		auto it = participant_sources_.find(name);
+		if (it == participant_sources_.end())
+			return;
+		participant_sources_.erase(it);
+	}
 
 	auto *data = new RemoveParticipantData{name};
 	obs_queue_task(OBS_TASK_UI, remove_participant_task, data, false);

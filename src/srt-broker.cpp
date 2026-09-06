@@ -120,6 +120,7 @@ bool SRTBroker::start(int port)
 		obs_log(LOG_ERROR, "srt_startup failed");
 		return false;
 	}
+	srt_initialized_ = true; /* BRK-8 */
 
 	listener_socket_ = srt_create_socket();
 	if (listener_socket_ == SRT_INVALID_SOCK) {
@@ -178,9 +179,12 @@ void SRTBroker::stop()
 	for (auto &p : snapshot)
 		cleanup_participant(p);
 
-	srt_cleanup();
+	/* BRK-8: only call srt_cleanup() if srt_startup() succeeded. */
+	if (srt_initialized_.exchange(false))
+		srt_cleanup();
 	obs_log(LOG_INFO, "Broker stopped");
 }
+
 
 std::vector<std::string> SRTBroker::get_active_participant_names()
 {
@@ -248,8 +252,18 @@ void SRTBroker::listen_loop()
 
 			obs_log(LOG_INFO, "Publisher '%s' connected (latency=%dms)", username.c_str(), latency_ms);
 
+			/* BRK-5: throttle concurrent dispatch threads. */
+			if (dispatch_count_.load() >= MAX_DISPATCH_THREADS) {
+				obs_log(LOG_WARNING, "Too many in-flight dispatches, rejecting '%s'", username.c_str());
+				srt_close(client);
+				continue;
+			}
+			dispatch_count_++;
 			// Dispatch asynchronously to avoid blocking the accept loop
-			std::thread(&SRTBroker::handle_new_publisher, this, username, client, latency_ms).detach();
+			std::thread([this, username, client, latency_ms]() {
+				handle_new_publisher(username, client, latency_ms);
+				dispatch_count_--;
+			}).detach();
 		}
 	}
 
@@ -273,6 +287,16 @@ void SRTBroker::handle_new_publisher(std::string username, SRTSOCKET client_sock
 			}
 		}
 
+		/* BRK-2: Allocate a new port *before* tearing down the old session
+		 *        so that if no port is available we can safely bail out and
+		 *        the old participant stays alive in the map. */
+		int port = port_pool_.allocate();
+		if (port < 0) {
+			obs_log(LOG_ERROR, "No relay ports available for '%s'", username.c_str());
+			srt_close(client_sock);
+			return;
+		}
+
 		if (old) {
 			obs_log(LOG_INFO, "Reconnect: cleaning up old session for '%s'", username.c_str());
 			old->active = false;
@@ -290,13 +314,6 @@ void SRTBroker::handle_new_publisher(std::string username, SRTSOCKET client_sock
 			if (old->relay_port >= 0) {
 				port_pool_.release(old->relay_port);
 			}
-		}
-
-		int port = port_pool_.allocate();
-		if (port < 0) {
-			obs_log(LOG_ERROR, "No relay ports available for '%s'", username.c_str());
-			srt_close(client_sock);
-			return;
 		}
 
 		auto p = std::make_shared<Participant>();
@@ -432,18 +449,22 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 				sockaddr_in obs_addr{};
 				int obs_len = sizeof(obs_addr);
 				SRTSOCKET new_obs = srt_accept(l_sock, reinterpret_cast<sockaddr *>(&obs_addr), &obs_len);
-				
+
 				if (new_obs != SRT_INVALID_SOCK) {
 					obs_log(LOG_INFO, "OBS connected to relay :%d for '%s'", p->relay_port, p->name.c_str());
 					p->obs_socket.store(new_obs);
-					
+
 					int o_events = SRT_EPOLL_ERR;
 					srt_epoll_add_usock(eid, new_obs, &o_events);
-					
+
 					if (c_sock != SRT_INVALID_SOCK) {
 						int c_events = SRT_EPOLL_IN | SRT_EPOLL_ERR;
 						srt_epoll_update_usock(eid, c_sock, &c_events);
 					}
+					/* BRK-6: refresh o_sock snapshot so the sendmsg branch
+					 *         below uses the newly accepted socket, not the
+					 *         stale SRT_INVALID_SOCK from the batch snapshot. */
+					o_sock = new_obs;
 				}
 			}
 
@@ -487,6 +508,12 @@ void SRTBroker::cleanup_participant(std::shared_ptr<Participant> p)
 {
 	if (!p)
 		return;
+
+	/* BRK-1: Guarantee cleanup runs exactly once per Participant instance,
+	 *        even if stop() and relay_loop's detached thread both call here. */
+	bool expected = false;
+	if (!p->cleanup_done.compare_exchange_strong(expected, true))
+		return; /* Another call is already handling this participant. */
 
 	bool was_active = false;
 	{
