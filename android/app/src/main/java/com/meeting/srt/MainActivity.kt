@@ -2,7 +2,6 @@ package com.meeting.srt
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.widget.Toast
@@ -39,6 +38,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private var sensorRotationManager: SensorRotationManager? = null
     @Volatile private var isSurfaceReady = false
     @Volatile private var encodersReady = false
+    @Volatile private var userRequestedStop = false
     private var isFrontCamera = false
 
     // ── Reactive state ──────────────────────────────────────────────────
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     val isAudioEnabledState = mutableStateOf(true)
     val logs = mutableStateListOf<String>()
     val allowVerticalState = mutableStateOf(false)
-    val isPortraitState = mutableStateOf(false)
+    private val isPortraitState = mutableStateOf(false)
     val connectionQuality = mutableStateOf(ConnectionQuality.Good)
 
     // ── Connection / form state (survives recomposition) ────────────────
@@ -219,6 +219,20 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         encodersReady = false
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        sensorRotationManager?.stop()
+        stopQualityPolling()
+        cancelReconnect()
+        if (srtCamera2?.isStreaming == true) {
+            srtCamera2?.stopStream()
+        }
+        if (srtCamera2?.isOnPreview == true) {
+            srtCamera2?.stopPreview()
+        }
+        encodersReady = false
+    }
+
     // ── Permissions ────────────────────────────────────────────────────
 
     private fun hasPermissions(): Boolean {
@@ -284,7 +298,16 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     override fun onConnectionSuccess() {
         logMessage("Connection successful!")
         runOnUiThread {
-            // if (currentState is StreamState.Stopping || StreamState.Idle) return
+            if (userRequestedStop) {
+                logMessage("Connection succeeded but stop was requested. Stopping stream...")
+                lifecycleScope.launch(Dispatchers.IO) {
+                    srtCamera2?.stopStream()
+                    withContext(Dispatchers.Main) {
+                        streamState.value = StreamState.Idle
+                    }
+                }
+                return@runOnUiThread
+            }
             streamState.value = StreamState.Streaming
             startQualityPolling()
         }
@@ -292,12 +315,12 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     override fun onConnectionFailed(reason: String) {
         logMessage("Connection failed: $reason")
-        val currentState = streamState.value
-        if (currentState is StreamState.Reconnecting) {
+        if (userRequestedStop) {
+            logMessage("Connection failure ignored: user requested stop.")
             return
         }
+        val currentState = streamState.value
         if (currentState is StreamState.Stopping || currentState is StreamState.Idle) {
-            if (currentState is StreamState.Stopping) streamState.value = StreamState.Idle
             return
         }
         stopQualityPolling()
@@ -305,16 +328,17 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             srtCamera2?.stopStream()
             withContext(Dispatchers.Main) {
                 encodersReady = false
-                val activeFront = srtCamera2?.isFrontCamera ?: false
-                if (activeFront != isFrontCamera) {
-                    logMessage("Restoring camera facing to ${if (isFrontCamera) "FRONT" else "BACK"}...")
+                if (isFrontCamera) {
+                    logMessage("Restoring front camera facing...")
                     try {
-                        srtCamera2?.switchCamera()
+                        srtCamera2?.startPreview(CameraHelper.Facing.FRONT)
                     } catch (e: Exception) {
                         logMessage("Error restoring camera facing: ${e.message}")
                     }
                 }
-                Toast.makeText(this@MainActivity, "Connection Failed: $reason", Toast.LENGTH_SHORT).show()
+                if (currentState is StreamState.Connecting) {
+                    Toast.makeText(this@MainActivity, "Connection Failed: $reason", Toast.LENGTH_SHORT).show()
+                }
                 startReconnect()
             }
         }
@@ -326,11 +350,14 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     override fun onDisconnect() {
         logMessage("Disconnected from server.")
+        if (userRequestedStop) {
+            logMessage("Disconnect ignored: user requested stop.")
+            return
+        }
         val currentState = streamState.value
-        if (currentState is StreamState.Reconnecting ||
-            currentState is StreamState.Stopping ||
-            currentState is StreamState.Idle) {
-            logMessage("Disconnect received (already handled by onConnectionFailed)")
+        if (currentState is StreamState.Stopping ||
+            currentState is StreamState.Idle ||
+            currentState is StreamState.Reconnecting) {
             return
         }
         stopQualityPolling()
@@ -338,11 +365,10 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             srtCamera2?.stopStream()
             withContext(Dispatchers.Main) {
                 encodersReady = false
-                val activeFront = srtCamera2?.isFrontCamera ?: false
-                if (activeFront != isFrontCamera) {
-                    logMessage("Restoring camera facing to ${if (isFrontCamera) "FRONT" else "BACK"}...")
+                if (isFrontCamera) {
+                    logMessage("Restoring front camera facing...")
                     try {
-                        srtCamera2?.switchCamera()
+                        srtCamera2?.startPreview(CameraHelper.Facing.FRONT)
                     } catch (e: Exception) {
                         logMessage("Error restoring camera facing: ${e.message}")
                     }
@@ -359,8 +385,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     private fun startReconnect() {
         val url = lastSrtUrl
-        if (url == null) {
-            logMessage("Cannot reconnect: no previous URL")
+        if (url == null || userRequestedStop) {
+            logMessage("Cannot reconnect: no previous URL or stop requested.")
             streamState.value = StreamState.Idle
             return
         }
@@ -368,25 +394,34 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         reconnectJob = lifecycleScope.launch {
             var attempt = 1
             var backoff = INITIAL_BACKOFF_MS
-            while (attempt <= MAX_RECONNECT_ATTEMPTS) {
-                streamState.value = StreamState.Reconnecting(attempt, MAX_RECONNECT_ATTEMPTS)
+            while (attempt <= MAX_RECONNECT_ATTEMPTS && isActive && !userRequestedStop) {
+                withContext(Dispatchers.Main) {
+                    streamState.value = StreamState.Reconnecting(attempt, MAX_RECONNECT_ATTEMPTS)
+                }
                 logMessage("Reconnect attempt $attempt/$MAX_RECONNECT_ATTEMPTS in ${backoff / 1000}s...")
-                delay(backoff)
-                if (streamState.value is StreamState.Stopping || streamState.value is StreamState.Idle) return@launch
+
+                var elapsed = 0L
+                val step = 100L
+                while (elapsed < backoff && isActive && !userRequestedStop) {
+                    delay(step)
+                    elapsed += step
+                }
+                if (!isActive || userRequestedStop) break
+
                 if (!encodersReady) {
                     logMessage("Preparing encoders for reconnect...")
                     withContext(Dispatchers.Main) {
                         encodersReady = prepareEncoders()
                     }
                     if (!encodersReady) {
-                        logMessage("Reconnect: encoders not ready, waiting...")
-                        delay(2000)
+                        logMessage("Reconnect: encoders not ready, waiting next attempt...")
                         attempt++
                         backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
                         continue
                     }
                 }
-                logMessage("Reconnecting to $url")
+
+                logMessage("Reconnecting to $url...")
                 withContext(Dispatchers.IO) {
                     try {
                         srtCamera2?.startStream(url)
@@ -394,18 +429,34 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                         logMessage("Reconnect startStream failed: ${e.message}")
                     }
                 }
-                delay(3000)
+
+                var waitMs = 0L
+                while (waitMs < 4000L && isActive && !userRequestedStop) {
+                    if (streamState.value is StreamState.Streaming) {
+                        logMessage("Reconnection successful!")
+                        return@launch
+                    }
+                    delay(200)
+                    waitMs += 200
+                }
+
                 if (streamState.value is StreamState.Streaming) {
                     logMessage("Reconnection successful!")
                     return@launch
                 }
+
                 attempt++
                 backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
-            logMessage("Reconnection failed after $MAX_RECONNECT_ATTEMPTS attempts.")
+
             withContext(Dispatchers.Main) {
-                streamState.value = StreamState.Idle
-                Toast.makeText(this@MainActivity, "Reconnection failed after $MAX_RECONNECT_ATTEMPTS attempts", Toast.LENGTH_LONG).show()
+                if (!userRequestedStop && streamState.value !is StreamState.Streaming) {
+                    logMessage("Reconnection failed after $MAX_RECONNECT_ATTEMPTS attempts.")
+                    streamState.value = StreamState.Idle
+                    encodersReady = false
+                    Toast.makeText(this@MainActivity, "Reconnection failed after $MAX_RECONNECT_ATTEMPTS attempts", Toast.LENGTH_LONG).show()
+                    startCameraPreview()
+                }
             }
         }
     }
@@ -457,33 +508,47 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private fun toggleStream(ip: String, portString: String, name: String) {
         if (srtCamera2 == null) return
         val currentState = streamState.value
-        if (currentState is StreamState.Connecting || currentState is StreamState.Stopping) {
+        if (currentState is StreamState.Stopping) {
             logMessage("Ignoring tap: transition in progress")
             return
         }
-        if (currentState is StreamState.Streaming || currentState is StreamState.Reconnecting) {
-            logMessage("Stopping stream...")
+
+        // Allow immediate tap cancellation during Connecting, Streaming, or Reconnecting
+        if (currentState is StreamState.Streaming ||
+            currentState is StreamState.Connecting ||
+            currentState is StreamState.Reconnecting) {
+
+            logMessage("Stopping/cancelling stream (was state: $currentState)...")
+            userRequestedStop = true
             stopQualityPolling()
             cancelReconnect()
             streamState.value = StreamState.Stopping
+
             lifecycleScope.launch(Dispatchers.IO) {
-                srtCamera2?.stopStream()
+                try {
+                    srtCamera2?.stopStream()
+                } catch (e: Exception) {
+                    logMessage("Error stopping stream: ${e.message}")
+                }
                 withContext(Dispatchers.Main) {
                     streamState.value = StreamState.Idle
                     encodersReady = false
-                    val activeFront = srtCamera2?.isFrontCamera ?: false
-                    if (activeFront != isFrontCamera) {
-                        logMessage("Restoring camera facing to ${if (isFrontCamera) "FRONT" else "BACK"}...")
+                    userRequestedStop = false
+                    if (isFrontCamera) {
+                        logMessage("Restoring front camera facing...")
                         try {
-                            srtCamera2?.switchCamera()
+                            srtCamera2?.startPreview(CameraHelper.Facing.FRONT)
                         } catch (e: Exception) {
                             logMessage("Error restoring camera facing: ${e.message}")
                         }
                     }
+                    logMessage("Stream stopped / connection cancelled.")
                 }
             }
             return
         }
+
+        userRequestedStop = false
         if (!encodersReady) {
             logMessage("Encoders not ready, retrying...")
             encodersReady = prepareEncoders()
@@ -496,7 +561,9 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         val portInt = portString.toIntOrNull() ?: 9000
         val sanitizedName = name.trim().replace(" ", "_").filter { it.isLetterOrDigit() || it == '_' }
         if (ip.isBlank() || sanitizedName.isBlank()) {
-            logMessage("Error: Missing IP or Display Name"); return
+            logMessage("Error: Missing IP or Display Name")
+            Toast.makeText(this, "Please configure Broadcaster IP and Display Name in Settings", Toast.LENGTH_SHORT).show()
+            return
         }
 
 		val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
@@ -510,10 +577,12 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             } catch (e: Exception) {
                 logMessage("startStream failed: ${e.message}")
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "Stream start failed: ${e.message}", Toast.LENGTH_LONG).show()
-                    streamState.value = StreamState.Idle
-                    encodersReady = false
-                    startCameraPreview()
+                    if (!userRequestedStop) {
+                        Toast.makeText(this@MainActivity, "Stream start failed: ${e.message}", Toast.LENGTH_LONG).show()
+                        streamState.value = StreamState.Idle
+                        encodersReady = false
+                        startCameraPreview()
+                    }
                 }
             }
         }
@@ -522,7 +591,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private fun switchCamera() {
         try {
             srtCamera2?.switchCamera()
-            isFrontCamera = srtCamera2?.isFrontCamera ?: false
+            isFrontCamera = !isFrontCamera
             logMessage("Switched camera. isFrontCamera=$isFrontCamera")
         } catch (e: Exception) {
             logMessage("Error switching camera: ${e.message}")

@@ -179,7 +179,7 @@ fun MainScreen(
                 IconButton(onClick = onToggleAudio, modifier = Modifier.size(48.dp)) {
                     MicIcon(isAudioEnabled = isAudioEnabled)
                 }
-                RecordButton(isStreaming = isStreaming, onClick = onToggleStream)
+                RecordButton(isStreaming = isActive, onClick = onToggleStream)
                 IconButton(onClick = onSwitchCamera, modifier = Modifier.size(48.dp)) {
                     Icon(imageVector = Icons.Default.Cameraswitch, contentDescription = "Switch Camera", tint = Color.White)
                 }
@@ -204,7 +204,7 @@ fun MainScreen(
                 IconButton(onClick = onToggleAudio, modifier = Modifier.size(48.dp)) {
                     MicIcon(isAudioEnabled = isAudioEnabled)
                 }
-                RecordButton(isStreaming = isStreaming, onClick = onToggleStream)
+                RecordButton(isStreaming = isActive, onClick = onToggleStream)
                 IconButton(onClick = onSwitchCamera, modifier = Modifier.size(48.dp)) {
                     Icon(imageVector = Icons.Default.Cameraswitch, contentDescription = "Switch Camera", tint = Color.White)
                 }

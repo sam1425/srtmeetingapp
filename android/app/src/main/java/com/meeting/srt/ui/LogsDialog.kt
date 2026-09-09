@@ -3,9 +3,10 @@ package com.meeting.srt.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -37,25 +38,26 @@ fun LogsDialog(
                         .border(1.dp, Color(0xFF313244), RoundedCornerShape(8.dp))
                         .padding(8.dp)
                 ) {
-                    val scrollState = rememberScrollState()
+                    val listState = rememberLazyListState()
                     LaunchedEffect(logs.size) {
-                        if (logs.isNotEmpty()) scrollState.scrollTo(scrollState.maxValue)
+                        if (logs.isNotEmpty()) {
+                            listState.animateScrollToItem(logs.size - 1)
+                        }
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scrollState),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (logs.isEmpty()) {
-                            Text(
-                                text = "Ready. Configure connection parameters and start streaming.",
-                                color = Color(0xFF7F849C),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp
-                            )
-                        } else {
-                            logs.forEach { log ->
+                    if (logs.isEmpty()) {
+                        Text(
+                            text = "Ready. Configure connection parameters and start streaming.",
+                            color = Color(0xFF7F849C),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(logs) { log ->
                                 Text(
                                     text = log,
                                     color = Color(0xFFA6E3A1),

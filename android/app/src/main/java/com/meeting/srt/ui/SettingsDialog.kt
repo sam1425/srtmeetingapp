@@ -1,5 +1,6 @@
 package com.meeting.srt.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -198,7 +199,9 @@ fun SettingsDialog(
                     Text("Latency: ${localLatencyMs} ms", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                     ) {
                         presets.forEach { preset ->
                             val selected = localLatencyMs == preset
@@ -212,7 +215,7 @@ fun SettingsDialog(
                                 shape = RoundedCornerShape(6.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Text("${preset}", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("$preset", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
