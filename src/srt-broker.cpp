@@ -67,9 +67,8 @@ static std::string extract_username(const std::string &stream_id, int &out_laten
 	}
 
 	std::string name = rest;
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
-		return std::isalnum(c) || c == '_' ? c : '_';
-	});
+	std::transform(name.begin(), name.end(), name.begin(),
+		       [](unsigned char c) { return std::isalnum(c) || c == '_' ? c : '_'; });
 
 	return name.empty() ? std::string{} : name;
 }
@@ -184,7 +183,6 @@ void SRTBroker::stop()
 		srt_cleanup();
 	obs_log(LOG_INFO, "Broker stopped");
 }
-
 
 std::vector<std::string> SRTBroker::get_active_participant_names()
 {
@@ -367,14 +365,16 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
 	if (srt_bind(listener, reinterpret_cast<sockaddr *>(&sa), sizeof(sa)) == SRT_ERROR) {
-		obs_log(LOG_ERROR, "relay bind(:%d) for '%s': %s", p->relay_port, p->name.c_str(), srt_getlasterror_str());
+		obs_log(LOG_ERROR, "relay bind(:%d) for '%s': %s", p->relay_port, p->name.c_str(),
+			srt_getlasterror_str());
 		srt_close(listener);
 		std::thread([this, p]() { cleanup_participant(p); }).detach();
 		return;
 	}
 
 	if (srt_listen(listener, 1) == SRT_ERROR) {
-		obs_log(LOG_ERROR, "relay listen(:%d) for '%s': %s", p->relay_port, p->name.c_str(), srt_getlasterror_str());
+		obs_log(LOG_ERROR, "relay listen(:%d) for '%s': %s", p->relay_port, p->name.c_str(),
+			srt_getlasterror_str());
 		srt_close(listener);
 		std::thread([this, p]() { cleanup_participant(p); }).detach();
 		return;
@@ -418,12 +418,16 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 
 			for (int i = 0; i < nready; i++) {
 				if (ready[i].fd == c_sock) {
-					if (ready[i].events & SRT_EPOLL_ERR) client_err = true;
-					if (ready[i].events & SRT_EPOLL_IN) client_ready = true;
+					if (ready[i].events & SRT_EPOLL_ERR)
+						client_err = true;
+					if (ready[i].events & SRT_EPOLL_IN)
+						client_ready = true;
 				} else if (ready[i].fd == o_sock) {
-					if (ready[i].events & SRT_EPOLL_ERR) obs_err = true;
+					if (ready[i].events & SRT_EPOLL_ERR)
+						obs_err = true;
 				} else if (ready[i].fd == l_sock) {
-					if (ready[i].events & SRT_EPOLL_IN) obs_connecting = true;
+					if (ready[i].events & SRT_EPOLL_IN)
+						obs_connecting = true;
 				}
 			}
 
@@ -433,10 +437,11 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 			}
 
 			if (obs_err) {
-				obs_log(LOG_INFO, "OBS disconnected from relay %d ('%s')", p->relay_port, p->name.c_str());
+				obs_log(LOG_INFO, "OBS disconnected from relay %d ('%s')", p->relay_port,
+					p->name.c_str());
 				srt_epoll_remove_usock(eid, o_sock);
 				close_socket_once(p->obs_socket);
-				
+
 				// Stop reading from client to let SRT buffer handle it
 				if (c_sock != SRT_INVALID_SOCK) {
 					int c_events = SRT_EPOLL_ERR;
@@ -448,10 +453,12 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 			if (obs_connecting) {
 				sockaddr_in obs_addr{};
 				int obs_len = sizeof(obs_addr);
-				SRTSOCKET new_obs = srt_accept(l_sock, reinterpret_cast<sockaddr *>(&obs_addr), &obs_len);
+				SRTSOCKET new_obs =
+					srt_accept(l_sock, reinterpret_cast<sockaddr *>(&obs_addr), &obs_len);
 
 				if (new_obs != SRT_INVALID_SOCK) {
-					obs_log(LOG_INFO, "OBS connected to relay :%d for '%s'", p->relay_port, p->name.c_str());
+					obs_log(LOG_INFO, "OBS connected to relay :%d for '%s'", p->relay_port,
+						p->name.c_str());
 					p->obs_socket.store(new_obs);
 
 					int o_events = SRT_EPOLL_ERR;
@@ -469,19 +476,22 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 			}
 
 			if (client_ready && p->obs_socket.load() != SRT_INVALID_SOCK) {
-				int n = srt_recvmsg(c_sock, reinterpret_cast<char *>(buf.data()), static_cast<int>(buf.size()));
+				int n = srt_recvmsg(c_sock, reinterpret_cast<char *>(buf.data()),
+						    static_cast<int>(buf.size()));
 				if (n == SRT_ERROR) {
-					obs_log(LOG_DEBUG, "recv error for '%s': %s", p->name.c_str(), srt_getlasterror_str());
+					obs_log(LOG_DEBUG, "recv error for '%s': %s", p->name.c_str(),
+						srt_getlasterror_str());
 					break;
 				}
-				
+
 				if (n > 0) {
-					int sent = srt_sendmsg(p->obs_socket.load(), reinterpret_cast<const char *>(buf.data()), n, -1, true);
+					int sent = srt_sendmsg(p->obs_socket.load(),
+							       reinterpret_cast<const char *>(buf.data()), n, -1, true);
 					if (sent == SRT_ERROR) {
 						// Write error to OBS. Tear down OBS socket and wait for it to reconnect
 						srt_epoll_remove_usock(eid, p->obs_socket.load());
 						close_socket_once(p->obs_socket);
-						
+
 						if (c_sock != SRT_INVALID_SOCK) {
 							int c_events = SRT_EPOLL_ERR;
 							srt_epoll_update_usock(eid, c_sock, &c_events);
@@ -496,7 +506,7 @@ void SRTBroker::relay_loop(std::shared_ptr<Participant> p)
 	p->epoll_id.store(-1);
 
 	obs_log(LOG_INFO, "Relay stopped for '%s'", p->name.c_str());
-	
+
 	std::thread([this, p]() { cleanup_participant(p); }).detach();
 }
 

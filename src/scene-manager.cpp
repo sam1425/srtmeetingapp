@@ -39,8 +39,7 @@ static void add_participant_task(void *param)
 	obs_source_t *existing = obs_get_source_by_name(source_name.c_str());
 	if (existing) {
 		obs_data_t *settings = obs_data_create();
-		std::string url =
-			"srt://127.0.0.1:" + std::to_string(data->port);
+		std::string url = "srt://127.0.0.1:" + std::to_string(data->port);
 		obs_data_set_string(settings, "input", url.c_str());
 		obs_data_set_string(settings, "input_format", "mpegts");
 		obs_data_set_bool(settings, "is_local_file", false);
@@ -53,21 +52,17 @@ static void add_participant_task(void *param)
 	}
 
 	obs_data_t *settings = obs_data_create();
-	std::string url =
-		"srt://127.0.0.1:" + std::to_string(data->port);
+	std::string url = "srt://127.0.0.1:" + std::to_string(data->port);
 	obs_data_set_string(settings, "input", url.c_str());
 	obs_data_set_string(settings, "input_format", "mpegts");
 	obs_data_set_bool(settings, "is_local_file", false);
 	obs_data_set_bool(settings, "clear_on_media_end", false);
 
-	obs_source_t *source = obs_source_create("ffmpeg_source",
-						 source_name.c_str(), settings,
-						 nullptr);
+	obs_source_t *source = obs_source_create("ffmpeg_source", source_name.c_str(), settings, nullptr);
 	obs_data_release(settings);
 
 	if (!source) {
-		obs_log(LOG_ERROR, "Failed to create '%s'",
-			source_name.c_str());
+		obs_log(LOG_ERROR, "Failed to create '%s'", source_name.c_str());
 		delete data;
 		return;
 	}
@@ -76,13 +71,10 @@ static void add_participant_task(void *param)
 
 	obs_sceneitem_t *item = obs_scene_add(scene, source);
 	if (item) {
-		obs_log(LOG_INFO, "Added '%s' to scene '%s' (:%d)",
-			source_name.c_str(),
-			s_scene_manager.get_target_scene().c_str(),
-			data->port);
+		obs_log(LOG_INFO, "Added '%s' to scene '%s' (:%d)", source_name.c_str(),
+			s_scene_manager.get_target_scene().c_str(), data->port);
 	} else {
-		obs_log(LOG_ERROR, "Failed to add '%s' to scene",
-			source_name.c_str());
+		obs_log(LOG_ERROR, "Failed to add '%s' to scene", source_name.c_str());
 	}
 
 	obs_source_release(source);
@@ -103,8 +95,7 @@ static void remove_participant_task(void *param)
 
 	obs_source_t *source = obs_get_source_by_name(source_name.c_str());
 	if (source) {
-		obs_sceneitem_t *item =
-			obs_scene_find_source(scene, source_name.c_str());
+		obs_sceneitem_t *item = obs_scene_find_source(scene, source_name.c_str());
 		if (item)
 			obs_sceneitem_remove(item);
 		obs_source_dec_active(source);
@@ -135,8 +126,7 @@ void SceneManager::init(const std::string &target_scene)
 	obs_source_t *src = obs_get_source_by_name(target_scene_name_.c_str());
 	if (src && obs_scene_from_source(src)) {
 		scene_source_ = src;
-		obs_log(LOG_INFO, "Using scene '%s'",
-			target_scene_name_.c_str());
+		obs_log(LOG_INFO, "Using scene '%s'", target_scene_name_.c_str());
 		return;
 	}
 	if (src)
@@ -145,10 +135,8 @@ void SceneManager::init(const std::string &target_scene)
 	/* Create a new scene. */
 	obs_scene_t *scene = obs_scene_create(target_scene_name_.c_str());
 	if (scene) {
-		scene_source_ =
-			obs_source_get_ref(obs_scene_get_source(scene));
-		obs_log(LOG_INFO, "Created scene '%s'",
-			target_scene_name_.c_str());
+		scene_source_ = obs_source_get_ref(obs_scene_get_source(scene));
+		obs_log(LOG_INFO, "Created scene '%s'", target_scene_name_.c_str());
 		return;
 	}
 
@@ -161,8 +149,7 @@ void SceneManager::init(const std::string &target_scene)
 	scene = obs_scene_create(fallback.c_str());
 	if (scene) {
 		target_scene_name_ = fallback;
-		scene_source_ =
-			obs_source_get_ref(obs_scene_get_source(scene));
+		scene_source_ = obs_source_get_ref(obs_scene_get_source(scene));
 		obs_log(LOG_INFO, "Created fallback scene '%s'", fallback.c_str());
 		return;
 	}

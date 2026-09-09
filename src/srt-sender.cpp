@@ -6,12 +6,15 @@ SRTSender s_sender;
 
 SRTSender::SRTSender() {}
 
-SRTSender::~SRTSender() {
+SRTSender::~SRTSender()
+{
 	stop();
 }
 
-bool SRTSender::start() {
-	if (active_) return true;
+bool SRTSender::start()
+{
+	if (active_)
+		return true;
 
 	std::string url = "srt://iduai.duckdns.org:9000";
 
@@ -23,10 +26,10 @@ bool SRTSender::start() {
 	obs_data_set_int(settings, "video_bitrate", 2500);
 	obs_data_set_string(settings, "audio_encoder", "aac");
 	obs_data_set_int(settings, "audio_bitrate", 128);
-	
+
 	output_ = obs_output_create("ffmpeg_output", "srt_sender_output", settings, nullptr);
 	obs_data_release(settings);
-	
+
 	if (!output_) {
 		obs_log(LOG_ERROR, "Failed to create ffmpeg_output for SRT sender");
 		return false;
@@ -44,19 +47,22 @@ bool SRTSender::start() {
 	return true;
 }
 
-void SRTSender::stop() {
-	if (!active_) return;
+void SRTSender::stop()
+{
+	if (!active_)
+		return;
 
 	if (output_) {
 		obs_output_stop(output_);
 		obs_output_release(output_);
 		output_ = nullptr;
 	}
-	
+
 	active_ = false;
 	obs_log(LOG_INFO, "SRT sender stopped");
 }
 
-bool SRTSender::is_active() const {
+bool SRTSender::is_active() const
+{
 	return active_.load();
 }

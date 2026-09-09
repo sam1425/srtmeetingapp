@@ -57,14 +57,12 @@ void populate_scene_selector()
 
 	obs_enum_scenes(
 		[](void *param, obs_source_t *scene) -> bool {
-			static_cast<QComboBox *>(param)->addItem(
-				obs_source_get_name(scene));
+			static_cast<QComboBox *>(param)->addItem(obs_source_get_name(scene));
 			return true;
 		},
 		s_scene_selector);
 
-	int idx = s_scene_selector->findText(
-		QString::fromStdString(s_scene_manager.get_target_scene()));
+	int idx = s_scene_selector->findText(QString::fromStdString(s_scene_manager.get_target_scene()));
 	if (idx >= 0)
 		s_scene_selector->setCurrentIndex(idx);
 
@@ -77,8 +75,7 @@ void populate_scene_selector()
 
 void setup_plugin_dock(int broker_port)
 {
-	auto *main_window = static_cast<QMainWindow *>(
-		obs_frontend_get_main_window());
+	auto *main_window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	if (!main_window) {
 		obs_log(LOG_WARNING, "No OBS main window");
 		return;
@@ -106,15 +103,13 @@ void setup_plugin_dock(int broker_port)
 	mode_label->setStyleSheet("font-size: 13px; color: #fabd2f;");
 	layout->addWidget(mode_label);
 
-	auto *auto_btn =
-		new QRadioButton("Automatic Mode (Dynamic Sources)", content);
+	auto *auto_btn = new QRadioButton("Automatic Mode (Dynamic Sources)", content);
 	auto_btn->setToolTip("Create source on connect, remove on disconnect.");
 	auto_btn->setChecked(s_scene_manager.is_automatic_mode());
 	auto_btn->setStyleSheet("color: #ebdbb2;");
 	layout->addWidget(auto_btn);
 
-	auto *static_btn =
-		new QRadioButton("Static Mode (Persistent Sources)", content);
+	auto *static_btn = new QRadioButton("Static Mode (Persistent Sources)", content);
 	static_btn->setToolTip("Keep sources after disconnect.");
 	static_btn->setChecked(!s_scene_manager.is_automatic_mode());
 	static_btn->setStyleSheet("color: #ebdbb2;");
@@ -123,9 +118,8 @@ void setup_plugin_dock(int broker_port)
 	auto *mode_group = new QButtonGroup(content);
 	mode_group->addButton(auto_btn, 0);
 	mode_group->addButton(static_btn, 1);
-	QObject::connect(mode_group, &QButtonGroup::idClicked, [](int id) {
-		s_scene_manager.set_automatic_mode(id == 0);
-	});
+	QObject::connect(mode_group, &QButtonGroup::idClicked,
+			 [](int id) { s_scene_manager.set_automatic_mode(id == 0); });
 
 	layout->addSpacing(8);
 
@@ -135,25 +129,19 @@ void setup_plugin_dock(int broker_port)
 	layout->addWidget(scene_label);
 
 	s_scene_selector = new QComboBox(content);
-	s_scene_selector->setToolTip(
-		"Scene where participant sources are added.");
-	s_scene_selector->setStyleSheet(
-		"background-color: #3c3836; color: #ebdbb2;"
-		"border: 1px solid #504945; border-radius: 4px; padding: 4px;");
+	s_scene_selector->setToolTip("Scene where participant sources are added.");
+	s_scene_selector->setStyleSheet("background-color: #3c3836; color: #ebdbb2;"
+					"border: 1px solid #504945; border-radius: 4px; padding: 4px;");
 	populate_scene_selector();
 
 	QObject::connect(s_scene_selector, &QComboBox::currentTextChanged,
-			 [](const QString &text) {
-				 s_scene_manager.set_target_scene(
-					 text.toStdString());
-			 });
+			 [](const QString &text) { s_scene_manager.set_target_scene(text.toStdString()); });
 	layout->addWidget(s_scene_selector);
 
 	layout->addSpacing(8);
 
 	/* -- Latency spinner -- */
-	auto *latency_label = new QLabel(
-		"<b>Default Latency (auto clients)</b>", content);
+	auto *latency_label = new QLabel("<b>Default Latency (auto clients)</b>", content);
 	latency_label->setStyleSheet("font-size: 13px; color: #fabd2f;");
 	layout->addWidget(latency_label);
 
@@ -165,20 +153,17 @@ void setup_plugin_dock(int broker_port)
 	latency_spin->setRange(20, 1000);
 	latency_spin->setValue(s_scene_manager.get_default_latency_ms());
 	latency_spin->setSuffix(" ms");
-	latency_spin->setStyleSheet(
-		"background-color: #3c3836; color: #b8bb26;"
-		"border: 1px solid #504945; border-radius: 4px; padding: 4px;");
+	latency_spin->setStyleSheet("background-color: #3c3836; color: #b8bb26;"
+				    "border: 1px solid #504945; border-radius: 4px; padding: 4px;");
 	latency_layout->addWidget(latency_spin);
 
-	auto *hint = new QLabel("Lower = faster, higher = more stable",
-				latency_row);
+	auto *hint = new QLabel("Lower = faster, higher = more stable", latency_row);
 	hint->setStyleSheet("color: #a89984; font-size: 10px;");
 	latency_layout->addWidget(hint);
 	layout->addWidget(latency_row);
 
-	QObject::connect(latency_spin, &QSpinBox::valueChanged, [](int val) {
-		s_scene_manager.set_default_latency_ms(val);
-	});
+	QObject::connect(latency_spin, &QSpinBox::valueChanged,
+			 [](int val) { s_scene_manager.set_default_latency_ms(val); });
 
 	layout->addSpacing(8);
 
@@ -188,9 +173,8 @@ void setup_plugin_dock(int broker_port)
 	layout->addWidget(list_label);
 
 	s_participants_list = new QListWidget(content);
-	s_participants_list->setStyleSheet(
-		"background-color: #3c3836; color: #ebdbb2;"
-		"border: 1px solid #504945; border-radius: 6px; padding: 5px;");
+	s_participants_list->setStyleSheet("background-color: #3c3836; color: #ebdbb2;"
+					   "border: 1px solid #504945; border-radius: 6px; padding: 5px;");
 	layout->addWidget(s_participants_list);
 
 	layout->addSpacing(8);
@@ -204,14 +188,12 @@ void setup_plugin_dock(int broker_port)
 	auto *server_url_edit = new QLineEdit("srt://iduai.duckdns.org:9000", content);
 	server_url_edit->setPlaceholderText("srt://host:port");
 	server_url_edit->setToolTip("Target SRT broker URL for OBS outbound stream.");
-	server_url_edit->setStyleSheet(
-		"background-color: #3c3836; color: #ebdbb2;"
-		"border: 1px solid #504945; border-radius: 4px; padding: 4px;");
+	server_url_edit->setStyleSheet("background-color: #3c3836; color: #ebdbb2;"
+				       "border: 1px solid #504945; border-radius: 4px; padding: 4px;");
 	layout->addWidget(server_url_edit);
 
 	auto *setup_btn = new QPushButton("Configure OBS Stream to Target", content);
-	setup_btn->setStyleSheet(
-		"background-color: #427b58; color: white; border-radius: 4px; padding: 6px;");
+	setup_btn->setStyleSheet("background-color: #427b58; color: white; border-radius: 4px; padding: 6px;");
 	layout->addWidget(setup_btn);
 
 	QObject::connect(setup_btn, &QPushButton::clicked, [setup_btn, server_url_edit]() {
@@ -245,13 +227,9 @@ void setup_plugin_dock(int broker_port)
 	layout->addSpacing(8);
 
 	/* -- Port info -- */
-	auto *info = new QLabel(
-		"SRT Broker on UDP <b>" + QString::number(broker_port) +
-		"</b>",
-		content);
+	auto *info = new QLabel("SRT Broker on UDP <b>" + QString::number(broker_port) + "</b>", content);
 	info->setAlignment(Qt::AlignCenter);
-	info->setStyleSheet(
-		"color: #83a598; font-size: 11px; margin-top: 4px;");
+	info->setStyleSheet("color: #83a598; font-size: 11px; margin-top: 4px;");
 	layout->addWidget(info);
 
 	content->setLayout(layout);
