@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     val connectionQuality = mutableStateOf(ConnectionQuality.Good)
 
     // ── Connection / form state (survives recomposition) ────────────────
-    private var ip by mutableStateOf("c0mplex.myip.co")
+    private var ip by mutableStateOf("homeplex.ddns.net")
     private var port by mutableStateOf("9000")
     private var name by mutableStateOf("Default")
     private var selectedProfile by mutableStateOf("High")
@@ -404,14 +404,10 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             srtCamera2?.stopStream()
             withContext(Dispatchers.Main) {
                 encodersReady = false
-                if (isFrontCamera) {
-                    logMessage("Restoring front camera facing...")
-                    try {
-                        srtCamera2?.startPreview(CameraHelper.Facing.FRONT)
-                    } catch (e: Exception) {
-                        logMessage("Error restoring camera facing: ${e.message}")
-                    }
+                if (srtCamera2?.isOnPreview == true) {
+                    srtCamera2?.stopPreview()
                 }
+                startCameraPreview()
                 if (currentState is StreamState.Connecting) {
                     Toast.makeText(this@MainActivity, "Connection Failed: $reason", Toast.LENGTH_SHORT).show()
                 }
@@ -441,14 +437,10 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             srtCamera2?.stopStream()
             withContext(Dispatchers.Main) {
                 encodersReady = false
-                if (isFrontCamera) {
-                    logMessage("Restoring front camera facing...")
-                    try {
-                        srtCamera2?.startPreview(CameraHelper.Facing.FRONT)
-                    } catch (e: Exception) {
-                        logMessage("Error restoring camera facing: ${e.message}")
-                    }
+                if (srtCamera2?.isOnPreview == true) {
+                    srtCamera2?.stopPreview()
                 }
+                startCameraPreview()
                 startReconnect()
             }
         }
@@ -610,14 +602,10 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                     streamState.value = StreamState.Idle
                     encodersReady = false
                     userRequestedStop = false
-                    if (isFrontCamera) {
-                        logMessage("Restoring front camera facing...")
-                        try {
-                            srtCamera2?.startPreview(CameraHelper.Facing.FRONT)
-                        } catch (e: Exception) {
-                            logMessage("Error restoring camera facing: ${e.message}")
-                        }
+                    if (srtCamera2?.isOnPreview == true) {
+                        srtCamera2?.stopPreview()
                     }
+                    startCameraPreview()
                     logMessage("Stream stopped / connection cancelled.")
                 }
             }
