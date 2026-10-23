@@ -2,7 +2,13 @@ package com.meeting.srt
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceHolder
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -41,6 +47,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     @Volatile private var userRequestedStop = false
     private var isFrontCamera = false
 
+    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+
     // ── Reactive state ──────────────────────────────────────────────────
     private val activeProfile = mutableStateOf("High")
     val streamState = mutableStateOf<StreamState>(StreamState.Idle)
@@ -51,7 +59,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     val connectionQuality = mutableStateOf(ConnectionQuality.Good)
 
     // ── Connection / form state (survives recomposition) ────────────────
-    private var ip by mutableStateOf("c0mplex.ddns.net")
+    private var ip by mutableStateOf("c0mplex.myip.co")
     private var port by mutableStateOf("9000")
     private var name by mutableStateOf("Default")
     private var selectedProfile by mutableStateOf("High")
@@ -87,9 +95,58 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         if (cameraGranted && audioGranted) {
             logMessage("Permissions granted. Starting preview...")
             startCameraPreview()
+            checkAudioInputDevices()
         } else {
             logMessage("Permissions denied! Camera and microphone permissions are required.")
             Toast.makeText(this, "Permissions are required for streaming", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ── Audio device management ─────────────────────────────────────────
+
+    private val audioDeviceCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                if (addedDevices.any { it.isSource }) {
+                    checkAudioInputDevices()
+                }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                if (removedDevices.any { it.isSource }) {
+                    checkAudioInputDevices()
+                }
+            }
+        }
+    } else null
+
+    private fun isExternalMic(device: AudioDeviceInfo): Boolean {
+        if (!device.isSource) return false
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+            else -> false
+        }
+    }
+
+    private fun checkAudioInputDevices() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val externalMic = inputs.firstOrNull { isExternalMic(it) }
+        if (externalMic != null) {
+            val typeDesc = when (externalMic.type) {
+                AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio Device"
+                AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Headset"
+                AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired 3.5mm Headset"
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth Headset"
+                else -> "External Device (${externalMic.type})"
+            }
+            val devName = externalMic.productName.toString().ifBlank { typeDesc }
+            logMessage("Audio input: External microphone detected -> $devName ($typeDesc)")
+        } else {
+            logMessage("Audio input: Internal microphone (built-in)")
         }
     }
 
@@ -192,6 +249,25 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                 } else {
                     window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioDeviceCallback?.let {
+                audioManager.registerAudioDeviceCallback(it, Handler(Looper.getMainLooper()))
+            }
+        }
+        checkAudioInputDevices()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioDeviceCallback?.let {
+                audioManager.unregisterAudioDeviceCallback(it)
             }
         }
     }
@@ -566,9 +642,9 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             return
         }
 
-		val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
-		val srtUrl = "srt://${ip}:${portInt}/publish:${sanitizedName}?latency=${latencyParam}"
-		lastSrtUrl = srtUrl
+        val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
+        val srtUrl = "srt://${ip}:${portInt}/publish:${sanitizedName}?latency=${latencyParam}"
+        lastSrtUrl = srtUrl
         logMessage("Connecting to $srtUrl")
         streamState.value = StreamState.Connecting
         lifecycleScope.launch(Dispatchers.IO) {
