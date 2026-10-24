@@ -8,13 +8,14 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
-        android:label="SRT Meeting"
+        android:label="IDUAI meeting"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.srtmeetingapp"
         android:allowBackup="false">
         <activity
             android:name=".MainActivity"
+            android:label="IDUAI meeting"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
