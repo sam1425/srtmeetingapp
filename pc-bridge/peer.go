@@ -392,7 +392,7 @@ func (s *PeerSession) Close() {
 	if s.pc != nil {
 		_ = s.pc.Close()
 	}
-	s.obs.RemoveSource(s.name)
+	s.obs.RemoveSource(s.name, s.obsPort)
 	s.pool.Release(s.obsPort)
 	log.Printf("[P2P:%s (%s)] session closed", s.name, s.peerID)
 }

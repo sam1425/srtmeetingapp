@@ -90,6 +90,7 @@ class SrtP2PTunnel(
         room: String,
         displayName: String,
         bitrateBps: Long = 2_128_000L,
+        peerIdOverride: String? = null,
         onReady: (localPort: Int) -> Unit,
         onError: (String) -> Unit,
         onLog: (String) -> Unit
@@ -100,7 +101,7 @@ class SrtP2PTunnel(
         targetBitrateBps = bitrateBps
         synchronized(iceLock) { pendingIce.clear() }
 
-        val peerId = "android-" + UUID.randomUUID().toString().take(8)
+        val peerId = peerIdOverride ?: ("android-" + UUID.randomUUID().toString().take(8))
         val encRoom = URLEncoder.encode(room.trim(), "UTF-8")
         val encName = URLEncoder.encode(displayName.trim(), "UTF-8")
         val sep = if (signalingUrl.contains("?")) "&" else "?"

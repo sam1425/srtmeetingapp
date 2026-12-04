@@ -245,8 +245,8 @@ fun SettingsDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Direct STUN UDP (No WebRTC)", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                            Text("Raw UDP hole punch without DataChannel/TURN", color = Color(0xFF7F849C), fontSize = 11.sp)
+                            Text("Prefer Direct STUN UDP", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                            Text("NAT check + 250ms head start, WebRTC+TURN backup", color = Color(0xFF7F849C), fontSize = 11.sp)
                         }
                         Switch(
                             checked = localDirectUdp,

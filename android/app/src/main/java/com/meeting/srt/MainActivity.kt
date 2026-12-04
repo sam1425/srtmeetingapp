@@ -21,7 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
-import com.meeting.srt.p2p.SrtDirectUdpTunnel
+import com.meeting.srt.p2p.SrtAutoTunnel
 import com.meeting.srt.p2p.SrtP2PTunnel
 import com.meeting.srt.ui.MainScreen
 import com.pedro.common.ConnectChecker
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private var latencyMs by mutableStateOf(120)
     private var latencyAuto by mutableStateOf(true)
     private var devMode by mutableStateOf(false)
-    private var directUdpMode by mutableStateOf(false)
+    private var directUdpMode by mutableStateOf(true)
 
     private fun dimensionsForProfile(profile: String): Triple<Int, Int, Int> = when (profile) {
         "Medium" -> Triple(854, 480, 1000 * 1024)
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     // ── Reconnection & P2P tunnel infrastructure ──────────────────────
     private var p2pTunnel: SrtP2PTunnel? = null
-    private var directUdpTunnel: SrtDirectUdpTunnel? = null
+    private var autoTunnel: SrtAutoTunnel? = null
     private var reconnectJob: Job? = null
     @Volatile private var lastSrtUrl: String? = null
 
@@ -464,8 +464,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private fun stopTunnels() {
         p2pTunnel?.stop()
         p2pTunnel = null
-        directUdpTunnel?.stop()
-        directUdpTunnel = null
+        autoTunnel?.stop()
+        autoTunnel = null
     }
 
     private fun startP2PAndStream(
@@ -512,12 +512,13 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         }
 
         if (directUdpMode) {
-            val tunnel = SrtDirectUdpTunnel(lifecycleScope)
-            directUdpTunnel = tunnel
+            val tunnel = SrtAutoTunnel(this, lifecycleScope)
+            autoTunnel = tunnel
             tunnel.start(
                 signalingUrl = signalingUrl,
                 room = roomCode,
                 displayName = sanitizedName,
+                bitrateBps = targetBitrate().toLong() + 128_000L,
                 onReady = onReady,
                 onError = onError,
                 onLog = { msg -> logMessage(msg) }

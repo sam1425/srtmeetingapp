@@ -36,6 +36,8 @@ class SrtDirectUdpTunnel(
         signalingUrl: String,
         room: String,
         displayName: String,
+        peerIdOverride: String? = null,
+        onSymmetricNat: (() -> Unit)? = null,
         onReady: (localPort: Int) -> Unit,
         onError: (String) -> Unit,
         onLog: (String) -> Unit
@@ -44,7 +46,7 @@ class SrtDirectUdpTunnel(
         readyFired.set(false)
         punched.set(false)
 
-        val peerId = "android-" + UUID.randomUUID().toString().take(8)
+        val peerId = peerIdOverride ?: ("android-" + UUID.randomUUID().toString().take(8))
         val encRoom = URLEncoder.encode(room.trim(), "UTF-8")
         val encName = URLEncoder.encode(displayName.trim(), "UTF-8")
         val sep = if (signalingUrl.contains("?")) "&" else "?"
@@ -66,7 +68,7 @@ class SrtDirectUdpTunnel(
                         "host_online" -> {
                             if (extSocket == null) {
                                 scope.launch(Dispatchers.IO) {
-                                    startStunAndOffer(ws, onError, onLog)
+                                    startStunAndOffer(ws, onSymmetricNat, onError, onLog)
                                 }
                             }
                         }
@@ -77,9 +79,11 @@ class SrtDirectUdpTunnel(
                         "udp_answer" -> {
                             val ip = json.optString("ip")
                             val port = json.optInt("port", 0)
+                            val localIp = json.optString("localIp", "")
+                            val localPort = json.optInt("localPort", 0)
                             if (ip.isNotEmpty() && port > 0) {
-                                onLog("DirectUDP: host STUN endpoint $ip:$port")
-                                startPunchAndForward(ip, port, onReady, onError, onLog)
+                                onLog("DirectUDP: host STUN=$ip:$port LAN=$localIp:$localPort")
+                                startPunchAndForward(ip, port, localIp, localPort, onReady, onError, onLog)
                             }
                         }
                     }
@@ -99,22 +103,34 @@ class SrtDirectUdpTunnel(
 
     private fun startStunAndOffer(
         ws: WebSocket,
+        onSymmetricNat: (() -> Unit)?,
         onError: (String) -> Unit,
         onLog: (String) -> Unit
     ) {
         try {
             val sock = DatagramSocket()
             extSocket = sock
-            val mapped = discoverPublicAddr(sock)
-            if (mapped == null) {
+            val res = discoverPublicAddrAndNat(sock)
+            if (res == null) {
                 onError("DirectUDP: STUN discovery failed")
                 return
             }
-            onLog("DirectUDP: my STUN endpoint ${mapped.first}:${mapped.second}")
+            if (res.isSymmetric && onSymmetricNat != null) {
+                onLog("DirectUDP: Symmetric NAT detected (${res.port} != ${res.altPort}), switching to WebRTC+TURN")
+                onSymmetricNat.invoke()
+                return
+            }
+            val localIp = getLocalIpAddress()
+            val localPort = sock.localPort
+            onLog("DirectUDP: Cone NAT STUN=${res.ip}:${res.port} LAN=$localIp:$localPort")
             ws.send(JSONObject().apply {
                 put("type", "udp_offer")
-                put("ip", mapped.first)
-                put("port", mapped.second)
+                put("ip", res.ip)
+                put("port", res.port)
+                if (localIp != null) {
+                    put("localIp", localIp)
+                    put("localPort", localPort)
+                }
             }.toString())
         } catch (e: Exception) {
             if (!stopped.get()) onError("DirectUDP init failed: ${e.message}")
@@ -124,6 +140,8 @@ class SrtDirectUdpTunnel(
     private fun startPunchAndForward(
         pcIp: String,
         pcPort: Int,
+        pcLocalIp: String,
+        pcLocalPort: Int,
         onReady: (localPort: Int) -> Unit,
         onError: (String) -> Unit,
         onLog: (String) -> Unit
@@ -136,15 +154,21 @@ class SrtDirectUdpTunnel(
             return
         }
         localSocket = local
-        val target = InetSocketAddress(InetAddress.getByName(pcIp), pcPort)
-        pcAddr = target
+        val stunTarget = InetSocketAddress(InetAddress.getByName(pcIp), pcPort)
+        val lanTarget = if (pcLocalIp.isNotEmpty() && pcLocalPort > 0) {
+            InetSocketAddress(InetAddress.getByName(pcLocalIp), pcLocalPort)
+        } else null
+        pcAddr = stunTarget
 
-        // Punch loop + NAT keepalive
+        // Punch loop + NAT keepalive (tries both STUN and LAN)
         jobs += scope.launch(Dispatchers.IO) {
             var attempts = 0
             while (isActive && !stopped.get() && !punched.get() && attempts < 60) {
                 try {
-                    ext.send(DatagramPacket(punchMagic, punchMagic.size, target))
+                    ext.send(DatagramPacket(punchMagic, punchMagic.size, stunTarget))
+                    if (lanTarget != null) {
+                        ext.send(DatagramPacket(punchMagic, punchMagic.size, lanTarget))
+                    }
                 } catch (_: Exception) {}
                 attempts++
                 delay(100)
@@ -155,8 +179,9 @@ class SrtDirectUdpTunnel(
             }
             while (isActive && !stopped.get()) {
                 delay(5000)
+                val dest = pcAddr ?: stunTarget
                 try {
-                    ext.send(DatagramPacket(punchMagic, punchMagic.size, target))
+                    ext.send(DatagramPacket(punchMagic, punchMagic.size, dest))
                 } catch (_: Exception) {}
             }
         }
@@ -172,7 +197,8 @@ class SrtDirectUdpTunnel(
                         buf.copyOfRange(pkt.offset, pkt.offset + pkt.length).contentEquals(punchMagic)
                     if (isPunch) {
                         if (punched.compareAndSet(false, true)) {
-                            onLog("DirectUDP: P2P hole PUNCHED! Local SRT -> 127.0.0.1:${local.localPort}")
+                            pcAddr = pkt.socketAddress as? InetSocketAddress ?: stunTarget
+                            onLog("DirectUDP: P2P hole PUNCHED via ${pkt.socketAddress}! Local SRT -> 127.0.0.1:${local.localPort}")
                             if (readyFired.compareAndSet(false, true)) {
                                 onReady(local.localPort)
                             }
@@ -204,12 +230,19 @@ class SrtDirectUdpTunnel(
         }
     }
 
-    private fun discoverPublicAddr(sock: DatagramSocket): Pair<String, Int>? {
-        val servers = listOf("stun.cloudflare.com" to 3478, "stun.l.google.com" to 19302)
+    private data class StunResult(
+        val ip: String,
+        val port: Int,
+        val altPort: Int,
+        val isSymmetric: Boolean
+    )
+
+    private fun discoverPublicAddrAndNat(sock: DatagramSocket): StunResult? {
         val rng = SecureRandom()
-        sock.soTimeout = 1500
-        for ((host, port) in servers) {
-            val addr = try { InetAddress.getByName(host) } catch (_: Exception) { continue }
+        sock.soTimeout = 1000
+
+        fun queryOne(host: String, port: Int): Pair<String, Int>? {
+            val addr = try { InetAddress.getByName(host) } catch (_: Exception) { return null }
             val txId = ByteArray(12).also { rng.nextBytes(it) }
             val req = ByteBuffer.allocate(20).apply {
                 putShort(0x0001)
@@ -217,8 +250,7 @@ class SrtDirectUdpTunnel(
                 putInt(0x2112A442)
                 put(txId)
             }.array()
-
-            repeat(3) {
+            repeat(2) {
                 try {
                     sock.send(DatagramPacket(req, req.size, addr, port))
                     val resp = ByteArray(1024)
@@ -228,8 +260,15 @@ class SrtDirectUdpTunnel(
                     if (parsed != null) return parsed
                 } catch (_: Exception) {}
             }
+            return null
         }
-        return null
+
+        val first = queryOne("stun.cloudflare.com", 3478)
+        val second = queryOne("stun.l.google.com", 19302)
+        val primary = first ?: second ?: return null
+        val altPort = second?.second ?: primary.second
+        val isSym = (first != null && second != null && first.second != second.second)
+        return StunResult(primary.first, primary.second, altPort, isSym)
     }
 
     private fun parseStunXorMapped(resp: ByteArray, len: Int, txId: ByteArray): Pair<String, Int>? {
@@ -258,6 +297,18 @@ class SrtDirectUdpTunnel(
             offset = valStart + ((attrLen + 3) and 3.inv())
         }
         return null
+    }
+
+    private fun getLocalIpAddress(): String? {
+        return try {
+            val tmp = DatagramSocket()
+            tmp.connect(InetAddress.getByName("8.8.8.8"), 80)
+            val ip = tmp.localAddress.hostAddress
+            tmp.close()
+            ip
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun stop() {

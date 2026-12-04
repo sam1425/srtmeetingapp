@@ -19,9 +19,10 @@ type OBSController struct {
 	latencyMs  int
 	staticMode bool
 
-	mu     sync.Mutex
-	client *goobs.Client
-	stopCh chan struct{}
+	mu         sync.Mutex
+	client     *goobs.Client
+	sourcePort map[string]int
+	stopCh     chan struct{}
 }
 
 func NewOBSController(addr, password, sceneName string, latencyMs int, staticMode bool) *OBSController {
@@ -31,6 +32,7 @@ func NewOBSController(addr, password, sceneName string, latencyMs int, staticMod
 		sceneName:  sceneName,
 		latencyMs:  latencyMs,
 		staticMode: staticMode,
+		sourcePort: make(map[string]int),
 		stopCh:     make(chan struct{}),
 	}
 }
@@ -114,6 +116,10 @@ func (o *OBSController) ensureScene() {
 }
 
 func (o *OBSController) EnsureSource(name string, port int) {
+	o.mu.Lock()
+	o.sourcePort[name] = port
+	o.mu.Unlock()
+
 	c := o.getClient()
 	if c == nil {
 		log.Printf("[OBS] not connected yet; cannot create source %q", name)
@@ -167,7 +173,15 @@ func (o *OBSController) EnsureSource(name string, port int) {
 	log.Printf("[OBS] added source %q -> %s", inputName, srtURL)
 }
 
-func (o *OBSController) RemoveSource(name string) {
+func (o *OBSController) RemoveSource(name string, port int) {
+	o.mu.Lock()
+	if cur, ok := o.sourcePort[name]; ok && cur != port {
+		o.mu.Unlock()
+		return
+	}
+	delete(o.sourcePort, name)
+	o.mu.Unlock()
+
 	if o.staticMode {
 		return
 	}

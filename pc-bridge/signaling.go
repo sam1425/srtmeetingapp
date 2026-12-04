@@ -145,13 +145,15 @@ func (sc *SignalingClient) connectAndServe() error {
 		}
 
 		var env struct {
-			Type string `json:"type"`
-			From string `json:"from"`
-			Name string `json:"name"`
-			SDP  string `json:"sdp"`
-			Peer string `json:"peerId"`
-			IP   string `json:"ip"`
-			Port int    `json:"port"`
+			Type      string `json:"type"`
+			From      string `json:"from"`
+			Name      string `json:"name"`
+			SDP       string `json:"sdp"`
+			Peer      string `json:"peerId"`
+			IP        string `json:"ip"`
+			Port      int    `json:"port"`
+			LocalIP   string `json:"localIp"`
+			LocalPort int    `json:"localPort"`
 		}
 		if err := json.Unmarshal(raw, &env); err != nil {
 			continue
@@ -166,7 +168,7 @@ func (sc *SignalingClient) connectAndServe() error {
 				if name == "" {
 					name = env.From
 				}
-				go sc.pm.HandleDirectUDPOffer(env.From, name, env.IP, env.Port)
+				go sc.pm.HandleDirectUDPOffer(env.From, name, env.IP, env.Port, env.LocalIP, env.LocalPort)
 			}
 		case "offer":
 			if sc.pm != nil && env.From != "" && env.SDP != "" {

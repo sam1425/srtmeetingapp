@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -117,31 +118,27 @@ fun MainScreen(
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
-        }
-
-        // Net Indicator (below Live status)
-        if (isStreaming) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 16.dp, top = 52.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.6f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val qualityColor = when (connectionQuality) {
-                    ConnectionQuality.Good -> Color(0xFFA6E3A1)
-                    ConnectionQuality.Fair -> Color(0xFFE5C890)
-                    ConnectionQuality.Poor -> Color(0xFFE24B4A)
+            if (isStreaming) {
+                val (qualityColor, qualityLabel) = when (connectionQuality) {
+                    ConnectionQuality.Good -> Color(0xFFA6E3A1) to "Good"
+                    ConnectionQuality.Fair -> Color(0xFFE5C890) to "Fair"
+                    ConnectionQuality.Poor -> Color(0xFFE24B4A) to "Weak"
                 }
                 Box(
-                    modifier = Modifier.size(8.dp).clip(CircleShape).background(qualityColor)
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(Color.White.copy(alpha = 0.25f))
+                )
+                Icon(
+                    imageVector = Icons.Filled.SignalCellularAlt,
+                    contentDescription = "Connection Quality",
+                    tint = qualityColor,
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "NET",
-                    color = Color.White,
+                    text = qualityLabel,
+                    color = qualityColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
