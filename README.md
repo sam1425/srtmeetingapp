@@ -1,76 +1,82 @@
 # SRT Meeting App
 
-Android streaming client + OBS Studio plugin for real-time participant video via SRT (Secure Reliable Transport).
+Low-latency multi-participant camera & microphone streaming from Android into OBS Studio using **SRT (Secure Reliable Transport)** — **works behind CGNAT with zero router port forwarding, zero VPNs, and no custom C++ OBS plugin**.
 
 ## Overview
 
-- **Android app** streams camera + mic to an SRT broker using RTMP-style publish paths.
-- **OBS plugin** runs an SRT broker on a UDP port, accepts incoming streams, relays them to loopback ports, and dynamically creates/removes `ffmpeg_source` (Media Source) OBS sources for each connected participant.
-- **Latency**: Client sends `?latency=<μs>` (manual mode) or `?latency=auto` (OBS decides). The broker parses the StreamID query params and configures the loopback latency per-participant.
-
-## Features
-
-- Dynamic/static participant source management
-- Per-participant relay threads with automatic cleanup
-- Latency slider (20–1000ms) + auto toggle on the client
-- OBS dock UI with default latency spinner for auto clients
-- Connection quality indicator (green/yellow/red based on SRT RTT)
-- Port allocation from a pool (10000–10100)
-- Automatic reconnection handling
+- **Android App (`android/`):** Streams H.264 + AAC over SRT using RootEncoder (`SrtCamera2`), tunneled peer-to-peer via `SrtAutoTunnel`:
+  - **50 ms STUN NAT check** detects Cone vs. Symmetric NAT.
+  - **Direct STUN UDP** gets a **250 ms head start** for zero-overhead raw UDP hole punching when supported.
+  - **WebRTC DataChannel + TURN fallback** (`ordered = false, maxRetransmits = 0`, with a `60 ms` SCTP queue cap) automatically takes over if Symmetric NAT or a firewall blocks raw UDP.
+- **Signaling Worker (`signaling-worker/`):** Lightweight Cloudflare Worker + SQLite Durable Object (`MeetingRoom`) using WebSocket hibernation. Only exchanges tiny SDP/ICE/STUN JSON handshakes — **zero video or audio passes through Cloudflare**.
+- **PC Bridge (`pc-bridge/`):** Standalone Go binary (`pion/webrtc/v4`, `gorilla/websocket`, `goobs`) that receives incoming P2P SRT streams and automatically creates/removes `SRT - <name>` (`ffmpeg_source`) inputs in OBS via **OBS WebSocket v5** (built into OBS 28+).
 
 ## Project Structure
 
 ```
-├── android/              # Android app (Kotlin, Jetpack Compose, RootEncoder)
-├── src/
-│   ├── plugin-main.cpp   # OBS plugin: SRT broker, dock UI, source management
-│   └── client/           # Standalone Qt desktop client (minimal)
-├── cmake/                # CMake build system config per platform
-├── .github/              # CI/CD workflows + build/packaging scripts
-└── cmake/windows/installer.iss.in  # Inno Setup installer template
+├── android/              # Android app (Kotlin, Jetpack Compose, RootEncoder, WebRTC)
+├── pc-bridge/            # Go P2P bridge & OBS WebSocket controller
+│   ├── main.go           # CLI flags & entrypoint
+│   ├── peer.go           # WebRTC DataChannel <-> local OBS UDP bridge + path logger
+│   ├── direct_udp.go     # Raw STUN-punched UDP <-> local OBS UDP bridge
+│   ├── obs.go            # OBS WebSocket v5 source lifecycle (auto / --static)
+│   ├── signaling.go      # WebSocket signaling client with auto-reconnect
+│   └── run-pc.sh         # Builds (if needed) and runs srt-bridge
+├── signaling-worker/     # Cloudflare Worker + Durable Object WebSocket signaling
+├── scripts/
+│   └── TestUdpPunch.java # Single-file Java 11+ external UDP punch + ffmpeg test sender
+└── docs/                 # Architecture & specification documents
 ```
 
-## Build
+## Quick Start
 
-### OBS Plugin
+### 1. Deploy Signaling Worker (one-time, free tier)
 
 ```bash
-cmake --preset windows-x64   # Windows (VS 17 2022)
-cmake --preset macos-universal   # macOS (Xcode, universal binary)
-cmake --preset ubuntu-x86_64     # Linux (Ninja)
-cmake --build --preset <preset>
+npx wrangler deploy --config signaling-worker/wrangler.toml
 ```
 
-### Android Client
+### 2. Enable OBS WebSocket & Start PC Bridge
 
-Open `android/` in Android Studio, or:
+1. In OBS Studio (28+), open **Tools → WebSocket Server Settings**, enable the WebSocket server (default port `4455`), and create/select your target scene (default: `Meeting`).
+2. Run the PC bridge:
 
 ```bash
-cd android && ./gradlew assembleRelease
+./pc-bridge/run-pc.sh
 ```
 
-## Installation
+Useful flags:
+- `--signal wss://<your-worker>.workers.dev/ws` (defaults to `wss://srt-meeting.sadasipa.workers.dev/ws`)
+- `--room <code >` (default: `meeting`)
+- `--scene <name>` (default: `Meeting`)
+- `--latency <ms>` (default: `120`)
+- `--static` (keep OBS sources in the scene after participants disconnect)
+- `--obs-password <pass>` (or `OBS_WS_PASSWORD` env var)
 
-### Windows
-The CI produces a signed Inno Setup installer (`.exe`) that installs per-user to `%APPDATA%\obs-studio\plugins\srt-meeting-app\bin\64bit\`. A `.zip` is also provided for manual install.
+### 3. Build & Install Android Client
 
-### Linux
-Copy `build_x86_64/rundir/RelWithDebInfo/srt-meeting-app/` to `~/.config/obs-studio/plugins/` or use the `.deb` package.
+Open `android/` in Android Studio or run:
 
-### macOS
-Use the `.pkg` installer from the release.
+```bash
+cd android && ./gradlew installDebug
+```
+
+Normal users only need to set **Room Code** and **Display Name** in Settings. Toggle **Developer Options** at the bottom of Settings to inspect/change the **Cloudflare Signaling Worker URL** or toggle **Prefer Direct STUN UDP**.
+
+## External UDP Punch Test
+
+To test whether your PC's CGNAT allows inbound UDP hole punching from an external server (e.g., Google Cloud Shell / Compute Engine with Java 11+ and `ffmpeg`):
+
+```bash
+java scripts/TestUdpPunch.java wss://srt-meeting.sadasipa.workers.dev/ws meeting
+```
 
 ## Documentation
 
-- [OBS SRT Meeting Specification](docs/obs_srt_meeting_specification.md) — system design and SRT broker architecture
-- [Android Client Specification](docs/android_client_specification.md) — app design and streaming setup
+- [P2P CGNAT Architecture](docs/p2p_architecture.md) — `SrtAutoTunnel`, Direct STUN UDP vs. WebRTC DataChannel/TURN, and `pc-bridge` design
+- [Android Client Specification](docs/android_client_specification.md) — RootEncoder setup, profiles, and UI
 - [Design Updates](docs/design_updates.md) — UI/UX changes
-
-## CI/CD
-
-GitHub Actions build for all three platforms on push/PR/tag. Tagged releases (`1.2.3`, `1.2.3-beta1`) create draft releases with signed installers (Windows `.exe`, macOS `.pkg`, Ubuntu `.deb`).
-
-Windows signing requires `WINDOWS_SIGNING_CERT` (base64 PFX) and `WINDOWS_SIGNING_PASSWORD` secrets.
+- [Legacy OBS C++ Plugin Specification](docs/obs_srt_meeting_specification.md) — historical reference for the previous C++ broker
 
 ## License
 
