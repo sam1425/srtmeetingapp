@@ -80,6 +80,8 @@ class SrtP2PTunnel(
     private var rootEncoderAddr: SocketAddress? = null
     @Volatile
     private var remoteSet = false
+    @Volatile
+    private var targetBitrateBps: Long = 2_128_000L
     private val pendingIce = mutableListOf<IceCandidate>()
     private val iceLock = Any()
 
@@ -87,6 +89,7 @@ class SrtP2PTunnel(
         signalingUrl: String,
         room: String,
         displayName: String,
+        bitrateBps: Long = 2_128_000L,
         onReady: (localPort: Int) -> Unit,
         onError: (String) -> Unit,
         onLog: (String) -> Unit
@@ -94,6 +97,7 @@ class SrtP2PTunnel(
         stopped.set(false)
         readyFired.set(false)
         remoteSet = false
+        targetBitrateBps = bitrateBps
         synchronized(iceLock) { pendingIce.clear() }
 
         val peerId = "android-" + UUID.randomUUID().toString().take(8)
@@ -279,13 +283,23 @@ class SrtP2PTunnel(
             udpJob = scope.launch(Dispatchers.IO) {
                 val buf = ByteArray(2048)
                 val pkt = DatagramPacket(buf, buf.size)
+                val maxQueuedMs = 60L
+                val maxBufferedBytes = maxOf(16_384L, targetBitrateBps * maxQueuedMs / 8000L)
+                var droppedPackets = 0L
                 while (isActive && !stopped.get()) {
                     try {
                         sock.receive(pkt)
                         rootEncoderAddr = pkt.socketAddress
                         if (dc.state() == DataChannel.State.OPEN) {
-                            val copy = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
-                            dc.send(DataChannel.Buffer(ByteBuffer.wrap(copy), true))
+                            if (dc.bufferedAmount() > maxBufferedBytes) {
+                                droppedPackets++
+                                if (droppedPackets == 1L || droppedPackets % 50L == 0L) {
+                                    onLog("P2P: SCTP queue > ${maxBufferedBytes / 1024}KB, dropped $droppedPackets pkts")
+                                }
+                            } else {
+                                val copy = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
+                                dc.send(DataChannel.Buffer(ByteBuffer.wrap(copy), true))
+                            }
                         }
                     } catch (_: Exception) {
                         if (stopped.get()) break

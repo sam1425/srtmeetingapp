@@ -88,14 +88,28 @@ type PeerManager struct {
 
 	mu    sync.Mutex
 	peers map[string]*PeerSession
+
+	directMu    sync.Mutex
+	directPeers map[string]*DirectUDPSession
 }
 
 func NewPeerManager(obs *OBSController, sendSig func(any)) *PeerManager {
 	return &PeerManager{
-		obs:     obs,
-		pool:    NewPortPool(10001, 10100),
-		sendSig: sendSig,
-		peers:   make(map[string]*PeerSession),
+		obs:         obs,
+		pool:        NewPortPool(10001, 10100),
+		sendSig:     sendSig,
+		peers:       make(map[string]*PeerSession),
+		directPeers: make(map[string]*DirectUDPSession),
+	}
+}
+
+func (pm *PeerManager) removeDirectPeer(peerID string) {
+	pm.directMu.Lock()
+	s := pm.directPeers[peerID]
+	delete(pm.directPeers, peerID)
+	pm.directMu.Unlock()
+	if s != nil {
+		s.Close()
 	}
 }
 
@@ -147,6 +161,7 @@ func (pm *PeerManager) RemovePeer(peerID string) {
 	if s != nil {
 		s.Close()
 	}
+	pm.removeDirectPeer(peerID)
 }
 
 func (pm *PeerManager) CloseAll() {
@@ -158,6 +173,17 @@ func (pm *PeerManager) CloseAll() {
 	}
 	pm.mu.Unlock()
 	for _, s := range all {
+		s.Close()
+	}
+
+	pm.directMu.Lock()
+	allDirect := make([]*DirectUDPSession, 0, len(pm.directPeers))
+	for id, s := range pm.directPeers {
+		allDirect = append(allDirect, s)
+		delete(pm.directPeers, id)
+	}
+	pm.directMu.Unlock()
+	for _, s := range allDirect {
 		s.Close()
 	}
 }
@@ -205,6 +231,23 @@ func (pm *PeerManager) newSession(peerID, name string, port int) (*PeerSession, 
 		if state == webrtc.ICEConnectionStateFailed || state == webrtc.ICEConnectionStateClosed {
 			pm.RemovePeer(s.peerID)
 		}
+	})
+
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		if state != webrtc.PeerConnectionStateConnected {
+			return
+		}
+		pair, err := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair()
+		if err != nil || pair == nil {
+			log.Printf("[P2P:%s] selected candidate pair unavailable: %v", s.name, err)
+			return
+		}
+		relayed := pair.Local.Typ == webrtc.ICECandidateTypeRelay ||
+			pair.Remote.Typ == webrtc.ICECandidateTypeRelay
+		log.Printf("[P2P:%s] path: relayed=%v local=%s/%s remote=%s/%s",
+			s.name, relayed,
+			pair.Local.Typ, pair.Local.Protocol,
+			pair.Remote.Typ, pair.Remote.Protocol)
 	})
 
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {

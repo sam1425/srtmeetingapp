@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import com.meeting.srt.p2p.SrtDirectUdpTunnel
 import com.meeting.srt.p2p.SrtP2PTunnel
 import com.meeting.srt.ui.MainScreen
 import com.pedro.common.ConnectChecker
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private var selectedProfile by mutableStateOf("High")
     private var latencyMs by mutableStateOf(120)
     private var latencyAuto by mutableStateOf(true)
+    private var devMode by mutableStateOf(false)
+    private var directUdpMode by mutableStateOf(false)
 
     private fun dimensionsForProfile(profile: String): Triple<Int, Int, Int> = when (profile) {
         "Medium" -> Triple(854, 480, 1000 * 1024)
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     // ── Reconnection & P2P tunnel infrastructure ──────────────────────
     private var p2pTunnel: SrtP2PTunnel? = null
+    private var directUdpTunnel: SrtDirectUdpTunnel? = null
     private var reconnectJob: Job? = null
     @Volatile private var lastSrtUrl: String? = null
 
@@ -207,10 +211,14 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                         connectionQuality = connectionQuality.value,
                         isAudioEnabled = isAudioEnabledState.value,
                         allowVertical = allowVerticalState.value,
+                        devMode = devMode,
+                        directUdpMode = directUdpMode,
                         logs = logs.toList(),
                         onIpChange = { ip = it },
                         onPortChange = { port = it },
                         onNameChange = { name = it },
+                        onDevModeChange = { devMode = it },
+                        onDirectUdpModeChange = { directUdpMode = it },
                         onProfileChange = {
                             selectedProfile = it
                             activeProfile.value = it
@@ -453,58 +461,80 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     // ── Reconnection ───────────────────────────────────────────────────
 
+    private fun stopTunnels() {
+        p2pTunnel?.stop()
+        p2pTunnel = null
+        directUdpTunnel?.stop()
+        directUdpTunnel = null
+    }
+
     private fun startP2PAndStream(
         signalingUrl: String,
         roomCode: String,
         sanitizedName: String,
         latencyParam: String
     ) {
-        p2pTunnel?.stop()
-        val tunnel = SrtP2PTunnel(this, lifecycleScope)
-        p2pTunnel = tunnel
-        tunnel.start(
-            signalingUrl = signalingUrl,
-            room = roomCode,
-            displayName = sanitizedName,
-            onReady = { localPort ->
-                val srtUrl = "srt://127.0.0.1:${localPort}/publish:${sanitizedName}"
-                lastSrtUrl = srtUrl
-                logMessage("P2P tunnel ready -> $srtUrl")
-                lifecycleScope.launch(Dispatchers.IO) {
-                    try {
-                        srtCamera2?.startStream(srtUrl)
-                    } catch (e: Exception) {
-                        logMessage("startStream failed: ${e.message}")
-                        withContext(Dispatchers.Main) {
-                            if (!userRequestedStop) {
-                                Toast.makeText(this@MainActivity, "Stream start failed: ${e.message}", Toast.LENGTH_LONG).show()
-                                streamState.value = StreamState.Idle
-                                encodersReady = false
-                                p2pTunnel?.stop()
-                                p2pTunnel = null
-                                startCameraPreview()
-                            }
-                        }
-                    }
-                }
-            },
-            onError = { err ->
-                logMessage("P2P error: $err")
-                lifecycleScope.launch(Dispatchers.Main) {
-                    if (!userRequestedStop) {
-                        Toast.makeText(this@MainActivity, err, Toast.LENGTH_SHORT).show()
-                        p2pTunnel?.stop()
-                        p2pTunnel = null
-                        if (streamState.value is StreamState.Connecting) {
+        stopTunnels()
+        val onReady: (Int) -> Unit = { localPort ->
+            val srtUrl = "srt://127.0.0.1:${localPort}/publish:${sanitizedName}"
+            lastSrtUrl = srtUrl
+            logMessage("Tunnel ready -> $srtUrl")
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    srtCamera2?.startStream(srtUrl)
+                } catch (e: Exception) {
+                    logMessage("startStream failed: ${e.message}")
+                    withContext(Dispatchers.Main) {
+                        if (!userRequestedStop) {
+                            Toast.makeText(this@MainActivity, "Stream start failed: ${e.message}", Toast.LENGTH_LONG).show()
                             streamState.value = StreamState.Idle
-                        } else if (streamState.value is StreamState.Streaming) {
-                            onDisconnect()
+                            encodersReady = false
+                            stopTunnels()
+                            startCameraPreview()
                         }
                     }
                 }
-            },
-            onLog = { msg -> logMessage(msg) }
-        )
+            }
+        }
+        val onError: (String) -> Unit = { err ->
+            logMessage("Tunnel error: $err")
+            lifecycleScope.launch(Dispatchers.Main) {
+                if (!userRequestedStop) {
+                    Toast.makeText(this@MainActivity, err, Toast.LENGTH_SHORT).show()
+                    stopTunnels()
+                    if (streamState.value is StreamState.Connecting) {
+                        streamState.value = StreamState.Idle
+                    } else if (streamState.value is StreamState.Streaming) {
+                        onDisconnect()
+                    }
+                }
+            }
+        }
+
+        if (directUdpMode) {
+            val tunnel = SrtDirectUdpTunnel(lifecycleScope)
+            directUdpTunnel = tunnel
+            tunnel.start(
+                signalingUrl = signalingUrl,
+                room = roomCode,
+                displayName = sanitizedName,
+                onReady = onReady,
+                onError = onError,
+                onLog = { msg -> logMessage(msg) }
+            )
+        } else {
+            val tunnel = SrtP2PTunnel(this, lifecycleScope)
+            p2pTunnel = tunnel
+            tunnel.start(
+                signalingUrl = signalingUrl,
+                room = roomCode,
+                displayName = sanitizedName,
+                bitrateBps = targetBitrate().toLong() + 128_000L,
+                onReady = onReady,
+                onError = onError,
+                onLog = { msg -> logMessage(msg) }
+            )
+        }
     }
 
     private fun startReconnect() {
@@ -650,8 +680,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                 } catch (e: Exception) {
                     logMessage("Error stopping stream: ${e.message}")
                 }
-                p2pTunnel?.stop()
-                p2pTunnel = null
+                stopTunnels()
                 withContext(Dispatchers.Main) {
                     streamState.value = StreamState.Idle
                     encodersReady = false

@@ -32,6 +32,10 @@ fun SettingsDialog(
     onLatencyAutoChange: (Boolean) -> Unit,
     allowVertical: Boolean,
     onAllowVerticalChange: (Boolean) -> Unit,
+    devMode: Boolean = false,
+    onDevModeChange: (Boolean) -> Unit = {},
+    directUdpMode: Boolean = false,
+    onDirectUdpModeChange: (Boolean) -> Unit = {},
     isActive: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit = onDismiss
@@ -43,6 +47,8 @@ fun SettingsDialog(
     var localLatencyMs by remember(latencyMs) { mutableStateOf(latencyMs) }
     var localLatencyAuto by remember(latencyAuto) { mutableStateOf(latencyAuto) }
     var localAllowVertical by remember(allowVertical) { mutableStateOf(allowVertical) }
+    var localDevMode by remember(devMode) { mutableStateOf(devMode) }
+    var localDirectUdp by remember(directUdpMode) { mutableStateOf(directUdpMode) }
 
     fun commit() {
         onIpChange(localIp)
@@ -52,6 +58,8 @@ fun SettingsDialog(
         onLatencyMsChange(localLatencyMs)
         onLatencyAutoChange(localLatencyAuto)
         onAllowVerticalChange(localAllowVertical)
+        onDevModeChange(localDevMode)
+        onDirectUdpModeChange(localDirectUdp)
         onConfirm()
     }
     AlertDialog(
@@ -83,17 +91,6 @@ fun SettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
-                    value = localIp,
-                    onValueChange = { if (!isActive) localIp = it },
-                    label = { Text("Signaling URL") },
-                    enabled = !isActive,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color(0xFF45475A)
-                    )
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = localPort,
@@ -218,6 +215,70 @@ fun SettingsDialog(
                             }
                         }
                     }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = Color(0xFF45475A), thickness = 1.dp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Developer Options", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Show signaling worker & P2P tunnel details", color = Color(0xFF7F849C), fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = localDevMode,
+                        onCheckedChange = { localDevMode = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        )
+                    )
+                }
+                if (localDevMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Direct STUN UDP (No WebRTC)", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                            Text("Raw UDP hole punch without DataChannel/TURN", color = Color(0xFF7F849C), fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = localDirectUdp,
+                            onCheckedChange = { if (!isActive) localDirectUdp = it },
+                            enabled = !isActive,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            )
+                        )
+                    }
+                    OutlinedTextField(
+                        value = localIp,
+                        onValueChange = { if (!isActive) localIp = it },
+                        label = { Text("Cloudflare Signaling Worker URL") },
+                        enabled = !isActive,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = Color(0xFF45475A)
+                        )
+                    )
+                    Text(
+                        text = if (localDirectUdp) {
+                            "Transport: Raw STUN-punched UDP (no DTLS/SCTP, no TURN)\nSTUN: stun.cloudflare.com:3478, stun.l.google.com:19302"
+                        } else {
+                            "Local SRT Tunnel: 127.0.0.1 (dynamic UDP port)\nTransport: WebRTC DataChannel (unordered, 0 retransmits)\nSTUN: stun.cloudflare.com:3478, stun.l.google.com:19302\nTURN Fallback: global.relay.metered.ca (80/443)"
+                        },
+                        color = Color(0xFFA6ADC8),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
                 }
             }
         },

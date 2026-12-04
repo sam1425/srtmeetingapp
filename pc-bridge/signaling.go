@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"sync"
@@ -95,8 +97,13 @@ func (sc *SignalingClient) connectAndServe() error {
 	q.Set("name", "OBS")
 	u.RawQuery = q.Encode()
 
-	conn, _, err := websocket.DefaultDialer.Dial(u.String(), nil)
+	conn, resp, err := websocket.DefaultDialer.Dial(u.String(), nil)
 	if err != nil {
+		if resp != nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			_ = resp.Body.Close()
+			return fmt.Errorf("%w (HTTP %s: %s)", err, resp.Status, string(body))
+		}
 		return err
 	}
 
@@ -143,6 +150,8 @@ func (sc *SignalingClient) connectAndServe() error {
 			Name string `json:"name"`
 			SDP  string `json:"sdp"`
 			Peer string `json:"peerId"`
+			IP   string `json:"ip"`
+			Port int    `json:"port"`
 		}
 		if err := json.Unmarshal(raw, &env); err != nil {
 			continue
@@ -151,6 +160,14 @@ func (sc *SignalingClient) connectAndServe() error {
 		switch env.Type {
 		case "pong", "peers", "peer_joined":
 			// informational
+		case "udp_offer":
+			if sc.pm != nil && env.From != "" && env.IP != "" && env.Port > 0 {
+				name := env.Name
+				if name == "" {
+					name = env.From
+				}
+				go sc.pm.HandleDirectUDPOffer(env.From, name, env.IP, env.Port)
+			}
 		case "offer":
 			if sc.pm != nil && env.From != "" && env.SDP != "" {
 				name := env.Name

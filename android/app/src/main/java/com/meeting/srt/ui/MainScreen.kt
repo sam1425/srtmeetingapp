@@ -39,10 +39,14 @@ fun MainScreen(
     connectionQuality: ConnectionQuality,
     isAudioEnabled: Boolean,
     allowVertical: Boolean,
+    devMode: Boolean = false,
+    directUdpMode: Boolean = false,
     logs: List<String>,
     onIpChange: (String) -> Unit,
     onPortChange: (String) -> Unit,
     onNameChange: (String) -> Unit,
+    onDevModeChange: (Boolean) -> Unit = {},
+    onDirectUdpModeChange: (Boolean) -> Unit = {},
     onProfileChange: (String) -> Unit,
     onLatencyMsChange: (Int) -> Unit,
     onLatencyAutoChange: (Boolean) -> Unit,
@@ -148,7 +152,7 @@ fun MainScreen(
         // Stream URL info (Top End)
         if (isStreaming) {
             Text(
-                text = "$ip:$port/$name",
+                text = if (devMode) "$ip | $port/$name" else "$port / $name",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
@@ -231,6 +235,10 @@ fun MainScreen(
             onLatencyAutoChange = onLatencyAutoChange,
             allowVertical = allowVertical,
             onAllowVerticalChange = onAllowVerticalChange,
+            devMode = devMode,
+            onDevModeChange = onDevModeChange,
+            directUdpMode = directUdpMode,
+            onDirectUdpModeChange = onDirectUdpModeChange,
             isActive = isActive,
             onDismiss = { showConfigDialog = false }
         )
