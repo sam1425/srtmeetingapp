@@ -2,6 +2,7 @@ package com.meeting.srt.ui
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -9,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material3.*
@@ -63,6 +66,7 @@ fun MainScreen(
     val isActive = streamState !is StreamState.Idle
     var showConfigDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var fillPreview by remember { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -70,6 +74,7 @@ fun MainScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.Black)
             .pointerInput(allowVertical) {
                 if (allowVertical) {
                     detectTapGestures(onDoubleTap = { onToggleOrientation() })
@@ -78,9 +83,15 @@ fun MainScreen(
         contentAlignment = Alignment.Center
     ) {
         if (openGlView != null) {
+            val previewRatio = if (isLandscape) 16f / 9f else 9f / 16f
+            val previewModifier = if (fillPreview) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.aspectRatio(previewRatio)
+            }
             AndroidView(
                 factory = { openGlView },
-                modifier = Modifier.fillMaxSize()
+                modifier = previewModifier
             )
         }
 
@@ -159,6 +170,33 @@ fun MainScreen(
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color.Black.copy(alpha = 0.6f))
                     .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+
+        // Preview Fit (16:9 OBS frame) / Fill toggle (Bottom Start)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 16.dp, bottom = if (isLandscape) 16.dp else 116.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable { fillPreview = !fillPreview }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = if (fillPreview) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                contentDescription = if (fillPreview) "Fit 16:9 OBS Frame" else "Fill Screen",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = if (fillPreview) "FULL" else if (isLandscape) "16:9" else "9:16",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
             )
         }
 

@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private var p2pTunnel: SrtP2PTunnel? = null
     private var autoTunnel: SrtAutoTunnel? = null
     private var reconnectJob: Job? = null
-    @Volatile private var lastSrtUrl: String? = null
+    @Volatile private var hasStreamStarted = false
 
     // ── Network quality tracking ────────────────────────────────────────
     private var qualityPollJob: Job? = null
@@ -165,6 +165,16 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         val view = OpenGlView(this)
         openGlView = view
         srtCamera2 = SrtCamera2(view, this)
+        view.setOnTouchListener { _, event ->
+            if (event.pointerCount >= 2) {
+                try {
+                    srtCamera2?.setZoom(event)
+                } catch (_: Exception) {}
+                true
+            } else {
+                false
+            }
+        }
 
         sensorRotationManager = SensorRotationManager(
             this, /* avoidDuplicated = */ true, /* followUI = */ true
@@ -471,13 +481,12 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private fun startP2PAndStream(
         signalingUrl: String,
         roomCode: String,
-        sanitizedName: String,
-        latencyParam: String
+        sanitizedName: String
     ) {
+        hasStreamStarted = true
         stopTunnels()
         val onReady: (Int) -> Unit = { localPort ->
             val srtUrl = "srt://127.0.0.1:${localPort}/publish:${sanitizedName}"
-            lastSrtUrl = srtUrl
             logMessage("Tunnel ready -> $srtUrl")
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
@@ -539,9 +548,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     }
 
     private fun startReconnect() {
-        val url = lastSrtUrl
-        if (url == null || userRequestedStop) {
-            logMessage("Cannot reconnect: no previous URL or stop requested.")
+        if (!hasStreamStarted || userRequestedStop) {
+            logMessage("Cannot reconnect: no active session or stop requested.")
             streamState.value = StreamState.Idle
             return
         }
@@ -577,9 +585,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                 }
 
                 val sanitizedName = name.trim().replace(" ", "_").filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "Phone1" }
-                val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
                 logMessage("Reconnecting P2P tunnel...")
-                startP2PAndStream(ip, port.ifBlank { "meeting" }, sanitizedName, latencyParam)
+                startP2PAndStream(ip, port.ifBlank { "meeting" }, sanitizedName)
 
                 var waitMs = 0L
                 while (waitMs < 4000L && isActive && !userRequestedStop) {
@@ -671,6 +678,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
             logMessage("Stopping/cancelling stream (was state: $currentState)...")
             userRequestedStop = true
+            hasStreamStarted = false
             stopQualityPolling()
             cancelReconnect()
             streamState.value = StreamState.Stopping
@@ -714,10 +722,9 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             return
         }
 
-        val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
         logMessage("Starting P2P tunnel (room=$roomCode, name=$sanitizedName)...")
         streamState.value = StreamState.Connecting
-        startP2PAndStream(ip, roomCode, sanitizedName, latencyParam)
+        startP2PAndStream(ip, roomCode, sanitizedName)
     }
 
     private fun switchCamera() {

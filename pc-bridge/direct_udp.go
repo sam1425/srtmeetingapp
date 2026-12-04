@@ -276,6 +276,3 @@ func parseStunXorMapped(resp []byte, txID []byte) (string, int, bool) {
 	}
 	return "", 0, false
 }
-
-// Unused sync import guard if needed
-var _ = sync.Mutex{}
