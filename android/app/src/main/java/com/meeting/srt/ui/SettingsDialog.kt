@@ -86,7 +86,7 @@ fun SettingsDialog(
                 OutlinedTextField(
                     value = localIp,
                     onValueChange = { if (!isActive) localIp = it },
-                    label = { Text("Broadcaster IP") },
+                    label = { Text("Signaling URL") },
                     enabled = !isActive,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -98,9 +98,8 @@ fun SettingsDialog(
                     OutlinedTextField(
                         value = localPort,
                         onValueChange = { if (!isActive) localPort = it },
-                        label = { Text("SRT Port") },
+                        label = { Text("Room Code") },
                         enabled = !isActive,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,

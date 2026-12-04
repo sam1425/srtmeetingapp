@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import com.meeting.srt.p2p.SrtP2PTunnel
 import com.meeting.srt.ui.MainScreen
 import com.pedro.common.ConnectChecker
 import com.pedro.library.srt.SrtCamera2
@@ -59,9 +60,9 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     val connectionQuality = mutableStateOf(ConnectionQuality.Good)
 
     // ── Connection / form state (survives recomposition) ────────────────
-    private var ip by mutableStateOf("homeplex.ddns.net")
-    private var port by mutableStateOf("9000")
-    private var name by mutableStateOf("Default")
+    private var ip by mutableStateOf("wss://srt-meeting.sadasipa.workers.dev/ws")
+    private var port by mutableStateOf("meeting")
+    private var name by mutableStateOf("Phone1")
     private var selectedProfile by mutableStateOf("High")
     private var latencyMs by mutableStateOf(120)
     private var latencyAuto by mutableStateOf(true)
@@ -72,7 +73,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         else     -> Triple(1280, 720, 2000 * 1024)
     }
 
-    // ── Reconnection infrastructure ────────────────────────────────────
+    // ── Reconnection & P2P tunnel infrastructure ──────────────────────
+    private var p2pTunnel: SrtP2PTunnel? = null
     private var reconnectJob: Job? = null
     @Volatile private var lastSrtUrl: String? = null
 
@@ -451,6 +453,60 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     // ── Reconnection ───────────────────────────────────────────────────
 
+    private fun startP2PAndStream(
+        signalingUrl: String,
+        roomCode: String,
+        sanitizedName: String,
+        latencyParam: String
+    ) {
+        p2pTunnel?.stop()
+        val tunnel = SrtP2PTunnel(this, lifecycleScope)
+        p2pTunnel = tunnel
+        tunnel.start(
+            signalingUrl = signalingUrl,
+            room = roomCode,
+            displayName = sanitizedName,
+            onReady = { localPort ->
+                val srtUrl = "srt://127.0.0.1:${localPort}/publish:${sanitizedName}"
+                lastSrtUrl = srtUrl
+                logMessage("P2P tunnel ready -> $srtUrl")
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        srtCamera2?.startStream(srtUrl)
+                    } catch (e: Exception) {
+                        logMessage("startStream failed: ${e.message}")
+                        withContext(Dispatchers.Main) {
+                            if (!userRequestedStop) {
+                                Toast.makeText(this@MainActivity, "Stream start failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                streamState.value = StreamState.Idle
+                                encodersReady = false
+                                p2pTunnel?.stop()
+                                p2pTunnel = null
+                                startCameraPreview()
+                            }
+                        }
+                    }
+                }
+            },
+            onError = { err ->
+                logMessage("P2P error: $err")
+                lifecycleScope.launch(Dispatchers.Main) {
+                    if (!userRequestedStop) {
+                        Toast.makeText(this@MainActivity, err, Toast.LENGTH_SHORT).show()
+                        p2pTunnel?.stop()
+                        p2pTunnel = null
+                        if (streamState.value is StreamState.Connecting) {
+                            streamState.value = StreamState.Idle
+                        } else if (streamState.value is StreamState.Streaming) {
+                            onDisconnect()
+                        }
+                    }
+                }
+            },
+            onLog = { msg -> logMessage(msg) }
+        )
+    }
+
     private fun startReconnect() {
         val url = lastSrtUrl
         if (url == null || userRequestedStop) {
@@ -489,14 +545,10 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                     }
                 }
 
-                logMessage("Reconnecting to $url...")
-                withContext(Dispatchers.IO) {
-                    try {
-                        srtCamera2?.startStream(url)
-                    } catch (e: Exception) {
-                        logMessage("Reconnect startStream failed: ${e.message}")
-                    }
-                }
+                val sanitizedName = name.trim().replace(" ", "_").filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "Phone1" }
+                val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
+                logMessage("Reconnecting P2P tunnel...")
+                startP2PAndStream(ip, port.ifBlank { "meeting" }, sanitizedName, latencyParam)
 
                 var waitMs = 0L
                 while (waitMs < 4000L && isActive && !userRequestedStop) {
@@ -598,6 +650,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                 } catch (e: Exception) {
                     logMessage("Error stopping stream: ${e.message}")
                 }
+                p2pTunnel?.stop()
+                p2pTunnel = null
                 withContext(Dispatchers.Main) {
                     streamState.value = StreamState.Idle
                     encodersReady = false
@@ -622,34 +676,18 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             }
         }
 
-        val portInt = portString.toIntOrNull() ?: 9000
+        val roomCode = portString.trim().ifBlank { "meeting" }
         val sanitizedName = name.trim().replace(" ", "_").filter { it.isLetterOrDigit() || it == '_' }
         if (ip.isBlank() || sanitizedName.isBlank()) {
-            logMessage("Error: Missing IP or Display Name")
-            Toast.makeText(this, "Please configure Broadcaster IP and Display Name in Settings", Toast.LENGTH_SHORT).show()
+            logMessage("Error: Missing Signaling URL or Display Name")
+            Toast.makeText(this, "Please configure Signaling URL and Display Name in Settings", Toast.LENGTH_SHORT).show()
             return
         }
 
         val latencyParam = if (latencyAuto) "auto" else "${latencyMs * 1000}"
-        val srtUrl = "srt://${ip}:${portInt}/publish:${sanitizedName}?latency=${latencyParam}"
-        lastSrtUrl = srtUrl
-        logMessage("Connecting to $srtUrl")
+        logMessage("Starting P2P tunnel (room=$roomCode, name=$sanitizedName)...")
         streamState.value = StreamState.Connecting
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                srtCamera2?.startStream(srtUrl)
-            } catch (e: Exception) {
-                logMessage("startStream failed: ${e.message}")
-                withContext(Dispatchers.Main) {
-                    if (!userRequestedStop) {
-                        Toast.makeText(this@MainActivity, "Stream start failed: ${e.message}", Toast.LENGTH_LONG).show()
-                        streamState.value = StreamState.Idle
-                        encodersReady = false
-                        startCameraPreview()
-                    }
-                }
-            }
-        }
+        startP2PAndStream(ip, roomCode, sanitizedName, latencyParam)
     }
 
     private fun switchCamera() {

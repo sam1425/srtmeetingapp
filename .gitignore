@@ -1,30 +1,27 @@
 # Exclude everything
 /*
 
-# Except for default project files
+# Except project files
 !/.github
-!/build-aux
-!/cmake
-!/data
-!/src
-!.clang-format
-!.gersemirc
-!.gitignore
-!buildspec.json
-!CMakeLists.txt
-!CMakePresets.json
-!LICENSE
-!README.md
-!android
+!/.gitignore
+!/LICENSE
+!/README.md
+!/android
 !/docs
+!/pc-bridge
+!/signaling-worker
+
+# Ignore compiled binaries and local state
+/pc-bridge/srt-bridge
+/pc-bridge/mediamtx
+/signaling-worker/.wrangler
+/signaling-worker/node_modules
+
 # Exclude lock files
 *.lock.json
 
 # Exclude macOS legacy resource forks
 .DS_Store
-
-# Exclude CMake build number cache
-/cmake/.CMakeBuildNumber
 
 # Exclude Android heap dumps (large binary blobs)
 *.hprof
