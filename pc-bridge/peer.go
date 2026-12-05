@@ -115,11 +115,12 @@ func (pm *PeerManager) removeDirectPeer(peerID string) {
 
 func (pm *PeerManager) HandleOffer(peerID, name, sdp string) {
 	pm.mu.Lock()
-	if old, ok := pm.peers[peerID]; ok {
-		delete(pm.peers, peerID)
+	old := pm.peers[peerID]
+	delete(pm.peers, peerID)
+	pm.mu.Unlock()
+	if old != nil {
 		old.Close()
 	}
-	pm.mu.Unlock()
 
 	port, err := pm.pool.Acquire()
 	if err != nil {
@@ -381,14 +382,17 @@ func (s *PeerSession) Close() {
 		return
 	}
 	s.mu.Lock()
-	if s.udpConn != nil {
-		_ = s.udpConn.Close()
-		s.udpConn = nil
-	}
-	if s.dc != nil {
-		_ = s.dc.Close()
-	}
+	udpConn := s.udpConn
+	s.udpConn = nil
+	dc := s.dc
+	s.dc = nil
 	s.mu.Unlock()
+	if udpConn != nil {
+		_ = udpConn.Close()
+	}
+	if dc != nil {
+		_ = dc.Close()
+	}
 	if s.pc != nil {
 		_ = s.pc.Close()
 	}

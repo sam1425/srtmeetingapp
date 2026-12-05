@@ -20,6 +20,7 @@ type OBSController struct {
 	staticMode bool
 
 	mu         sync.Mutex
+	rpcMu      sync.Mutex
 	client     *goobs.Client
 	sourcePort map[string]int
 	stopCh     chan struct{}
@@ -116,6 +117,9 @@ func (o *OBSController) ensureScene() {
 }
 
 func (o *OBSController) EnsureSource(name string, port int) {
+	o.rpcMu.Lock()
+	defer o.rpcMu.Unlock()
+
 	o.mu.Lock()
 	o.sourcePort[name] = port
 	o.mu.Unlock()
@@ -174,6 +178,9 @@ func (o *OBSController) EnsureSource(name string, port int) {
 }
 
 func (o *OBSController) RemoveSource(name string, port int) {
+	o.rpcMu.Lock()
+	defer o.rpcMu.Unlock()
+
 	o.mu.Lock()
 	if cur, ok := o.sourcePort[name]; ok && cur != port {
 		o.mu.Unlock()

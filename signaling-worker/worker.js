@@ -20,11 +20,17 @@ export class MeetingRoom extends DurableObject {
     const peerId = (url.searchParams.get("peerId") || crypto.randomUUID()).slice(0, 64);
     const name = (url.searchParams.get("name") || peerId).slice(0, 64);
 
-    // If a new host connects, kick any stale host socket first
+    // Kick any stale socket for the same host or same client peerId first
     if (role === "host") {
       for (const ws of this.ctx.getWebSockets("host")) {
         try {
           ws.close(1000, "Replaced by new host");
+        } catch {}
+      }
+    } else {
+      for (const ws of this.ctx.getWebSockets(`peer:${peerId}`)) {
+        try {
+          ws.close(1000, "Replaced by reconnecting peer");
         } catch {}
       }
     }
@@ -109,12 +115,18 @@ export class MeetingRoom extends DurableObject {
     if (!meta) return;
 
     if (meta.role === "host") {
-      for (const clientWs of this.ctx.getWebSockets("client")) {
-        this.safeSend(clientWs, { type: "host_offline" });
+      const remainingHosts = this.ctx.getWebSockets("host").filter((h) => h !== ws);
+      if (remainingHosts.length === 0) {
+        for (const clientWs of this.ctx.getWebSockets("client")) {
+          this.safeSend(clientWs, { type: "host_offline" });
+        }
       }
     } else {
-      for (const hostWs of this.ctx.getWebSockets("host")) {
-        this.safeSend(hostWs, { type: "peer_left", peerId: meta.peerId });
+      const remainingPeer = this.ctx.getWebSockets(`peer:${meta.peerId}`).filter((p) => p !== ws);
+      if (remainingPeer.length === 0) {
+        for (const hostWs of this.ctx.getWebSockets("host")) {
+          this.safeSend(hostWs, { type: "peer_left", peerId: meta.peerId });
+        }
       }
     }
   }

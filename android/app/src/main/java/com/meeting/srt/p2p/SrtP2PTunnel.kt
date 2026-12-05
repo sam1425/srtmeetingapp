@@ -12,7 +12,6 @@ import java.net.SocketAddress
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class SrtP2PTunnel(
@@ -61,10 +60,7 @@ class SrtP2PTunnel(
         )
     }
 
-    private val httpClient = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val httpClient get() = SignalingHttpClient.instance
 
     private val stopped = AtomicBoolean(false)
     private val readyFired = AtomicBoolean(false)
@@ -155,7 +151,9 @@ class SrtP2PTunnel(
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 if (!stopped.get()) {
                     onLog("P2P: signaling error: ${t.message}")
-                    onError("Signaling failed: ${t.message ?: "connection error"}")
+                    if (!readyFired.get()) {
+                        onError("Signaling failed: ${t.message ?: "connection error"}")
+                    }
                 }
             }
 
@@ -221,6 +219,9 @@ class SrtP2PTunnel(
             dataChannel = dc
 
             dc.registerObserver(object : DataChannel.Observer {
+                private val rxBuf = ByteArray(2048)
+                private val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
+
                 override fun onBufferedAmountChange(prev: Long) {}
                 override fun onStateChange() {
                     val state = dc.state()
@@ -235,10 +236,18 @@ class SrtP2PTunnel(
                 override fun onMessage(buffer: DataChannel.Buffer) {
                     val target = rootEncoderAddr ?: return
                     val sock = udpSocket ?: return
-                    val bytes = ByteArray(buffer.data.remaining())
-                    buffer.data.get(bytes)
+                    val len = buffer.data.remaining()
                     try {
-                        sock.send(DatagramPacket(bytes, bytes.size, target))
+                        if (len <= rxBuf.size) {
+                            buffer.data.get(rxBuf, 0, len)
+                            rxPkt.setData(rxBuf, 0, len)
+                            rxPkt.socketAddress = target
+                            sock.send(rxPkt)
+                        } else {
+                            val bytes = ByteArray(len)
+                            buffer.data.get(bytes)
+                            sock.send(DatagramPacket(bytes, bytes.size, target))
+                        }
                     } catch (_: Exception) {
                     }
                 }

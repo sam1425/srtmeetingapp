@@ -15,8 +15,9 @@ import (
 type SignalingClient struct {
 	wsURL  string
 	room   string
-	pm     *PeerManager
-	stopCh chan struct{}
+	pm       *PeerManager
+	stopCh   chan struct{}
+	stopOnce sync.Once
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -76,7 +77,9 @@ func (sc *SignalingClient) Run() {
 }
 
 func (sc *SignalingClient) Stop() {
-	close(sc.stopCh)
+	sc.stopOnce.Do(func() {
+		close(sc.stopCh)
+	})
 	sc.mu.Lock()
 	if sc.conn != nil {
 		_ = sc.conn.Close()

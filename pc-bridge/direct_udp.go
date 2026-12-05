@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -19,21 +18,21 @@ type DirectUDPSession struct {
 	name           string
 	obsPort        int
 	obsAddr        *net.UDPAddr
-	phoneAddr      *net.UDPAddr
 	phoneLocalAddr *net.UDPAddr
 	obs            *OBSController
 	pool           *PortPool
 
-	extConn *net.UDPConn
-	obsConn *net.UDPConn
-	closed  atomic.Bool
-	punched atomic.Bool
-	addrMu  sync.Mutex
+	extConn   *net.UDPConn
+	obsConn   *net.UDPConn
+	closeCh   chan struct{}
+	closed    atomic.Bool
+	punched   atomic.Bool
+	phoneAddr atomic.Pointer[net.UDPAddr]
+	initIP    net.IP
 }
 
 func (pm *PeerManager) HandleDirectUDPOffer(peerID, name, remoteIP string, remotePort int, localIP string, localPort int) {
 	pm.RemovePeer(peerID)
-	pm.removeDirectPeer(peerID)
 
 	phoneAddr, err := net.ResolveUDPAddr("udp4", fmt.Sprintf("%s:%d", remoteIP, remotePort))
 	if err != nil {
@@ -80,13 +79,15 @@ func (pm *PeerManager) HandleDirectUDPOffer(peerID, name, remoteIP string, remot
 		name:           name,
 		obsPort:        port,
 		obsAddr:        obsAddr,
-		phoneAddr:      phoneAddr,
 		phoneLocalAddr: phoneLocalAddr,
 		obs:            pm.obs,
 		pool:           pm.pool,
 		extConn:        extConn,
 		obsConn:        obsConn,
+		closeCh:        make(chan struct{}),
+		initIP:         phoneAddr.IP,
 	}
+	s.phoneAddr.Store(phoneAddr)
 
 	pm.directMu.Lock()
 	pm.directPeers[peerID] = s
@@ -112,34 +113,52 @@ func (pm *PeerManager) HandleDirectUDPOffer(peerID, name, remoteIP string, remot
 }
 
 func (s *DirectUDPSession) getPhoneAddr() *net.UDPAddr {
-	s.addrMu.Lock()
-	defer s.addrMu.Unlock()
-	return s.phoneAddr
+	return s.phoneAddr.Load()
 }
 
-func (s *DirectUDPSession) setPhoneAddr(addr *net.UDPAddr) {
-	s.addrMu.Lock()
-	s.phoneAddr = addr
-	s.addrMu.Unlock()
+func (s *DirectUDPSession) isAllowedPeerIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if s.initIP != nil && ip.Equal(s.initIP) {
+		return true
+	}
+	if s.phoneLocalAddr != nil && s.phoneLocalAddr.IP != nil && ip.Equal(s.phoneLocalAddr.IP) {
+		return true
+	}
+	return false
 }
 
 func (s *DirectUDPSession) startLoops() {
 	// Punch hole & keep NAT mapping alive (try both STUN and LAN)
 	go func() {
-		for i := 0; i < 40 && !s.closed.Load(); i++ {
-			_, _ = s.extConn.WriteToUDP(punchMagic, s.getPhoneAddr())
+		punchTimer := time.NewTimer(0)
+		defer punchTimer.Stop()
+		for i := 0; i < 40; i++ {
+			select {
+			case <-s.closeCh:
+				return
+			case <-punchTimer.C:
+			}
+			if addr := s.getPhoneAddr(); addr != nil {
+				_, _ = s.extConn.WriteToUDP(punchMagic, addr)
+			}
 			if s.phoneLocalAddr != nil && !s.punched.Load() {
 				_, _ = s.extConn.WriteToUDP(punchMagic, s.phoneLocalAddr)
 			}
-			time.Sleep(100 * time.Millisecond)
+			punchTimer.Reset(100 * time.Millisecond)
 		}
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
-		for range ticker.C {
-			if s.closed.Load() {
+		for {
+			select {
+			case <-s.closeCh:
 				return
+			case <-ticker.C:
+				if addr := s.getPhoneAddr(); addr != nil {
+					_, _ = s.extConn.WriteToUDP(punchMagic, addr)
+				}
 			}
-			_, _ = s.extConn.WriteToUDP(punchMagic, s.getPhoneAddr())
 		}
 	}()
 
@@ -151,13 +170,16 @@ func (s *DirectUDPSession) startLoops() {
 			if err != nil {
 				return
 			}
-			if from != nil {
-				s.setPhoneAddr(from)
-			}
 			if n == len(punchMagic) && bytes.Equal(buf[:n], punchMagic) {
-				if s.punched.CompareAndSwap(false, true) {
-					log.Printf("[DirectUDP:%s] P2P hole PUNCHED from %s!", s.name, from.String())
+				if from != nil && s.isAllowedPeerIP(from.IP) {
+					s.phoneAddr.Store(from)
+					if s.punched.CompareAndSwap(false, true) {
+						log.Printf("[DirectUDP:%s] P2P hole PUNCHED from %s!", s.name, from.String())
+					}
 				}
+				continue
+			}
+			if from != nil && !s.isAllowedPeerIP(from.IP) {
 				continue
 			}
 			_, _ = s.obsConn.WriteToUDP(buf[:n], s.obsAddr)
@@ -172,7 +194,9 @@ func (s *DirectUDPSession) startLoops() {
 			if err != nil {
 				return
 			}
-			_, _ = s.extConn.WriteToUDP(buf[:n], s.getPhoneAddr())
+			if addr := s.getPhoneAddr(); addr != nil {
+				_, _ = s.extConn.WriteToUDP(buf[:n], addr)
+			}
 		}
 	}()
 }
@@ -189,6 +213,9 @@ func getOutboundLocalIP() string {
 func (s *DirectUDPSession) Close() {
 	if !s.closed.CompareAndSwap(false, true) {
 		return
+	}
+	if s.closeCh != nil {
+		close(s.closeCh)
 	}
 	if s.extConn != nil {
 		_ = s.extConn.Close()

@@ -35,8 +35,7 @@ fun SettingsDialog(
     directUdpMode: Boolean = false,
     onDirectUdpModeChange: (Boolean) -> Unit = {},
     isActive: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit = onDismiss
+    onDismiss: () -> Unit
 ) {
     var localIp by remember(ip) { mutableStateOf(ip) }
     var localPort by remember(port) { mutableStateOf(port) }
@@ -58,7 +57,7 @@ fun SettingsDialog(
         onAllowVerticalChange(localAllowVertical)
         onDevModeChange(localDevMode)
         onDirectUdpModeChange(localDirectUdp)
-        onConfirm()
+        onDismiss()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -130,6 +129,7 @@ fun SettingsDialog(
                                     localProfile = profile
                                 }
                             },
+                            enabled = !isActive,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = containerColor,
                                 contentColor = contentColor

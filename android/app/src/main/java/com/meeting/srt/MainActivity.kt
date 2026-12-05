@@ -223,7 +223,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                         allowVertical = allowVerticalState.value,
                         devMode = devMode,
                         directUdpMode = directUdpMode,
-                        logs = logs.toList(),
+                        logs = logs,
                         onIpChange = { ip = it },
                         onPortChange = { port = it },
                         onNameChange = { name = it },
@@ -303,12 +303,14 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     override fun onPause() {
         super.onPause()
         sensorRotationManager?.stop()
+        hasStreamStarted = false
         stopQualityPolling()
         cancelReconnect()
+        stopTunnels()
         if (srtCamera2?.isStreaming == true) {
             srtCamera2?.stopStream()
-            streamState.value = StreamState.Idle
         }
+        streamState.value = StreamState.Idle
         if (srtCamera2?.isOnPreview == true) {
             srtCamera2?.stopPreview()
         }
@@ -318,8 +320,10 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     override fun onDestroy() {
         super.onDestroy()
         sensorRotationManager?.stop()
+        hasStreamStarted = false
         stopQualityPolling()
         cancelReconnect()
+        stopTunnels()
         if (srtCamera2?.isStreaming == true) {
             srtCamera2?.stopStream()
         }
@@ -381,6 +385,9 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private fun logMessage(message: String) {
         android.util.Log.d("MainActivity", message)
         runOnUiThread {
+            if (logs.size >= 500) {
+                logs.removeAt(0)
+            }
             logs.add("[${dateFormat.format(Date())}] $message")
         }
     }
@@ -416,7 +423,9 @@ class MainActivity : ComponentActivity(), ConnectChecker {
             return
         }
         val currentState = streamState.value
-        if (currentState is StreamState.Stopping || currentState is StreamState.Idle) {
+        if (currentState is StreamState.Stopping ||
+            currentState is StreamState.Idle ||
+            currentState is StreamState.Reconnecting) {
             return
         }
         stopQualityPolling()
@@ -486,7 +495,8 @@ class MainActivity : ComponentActivity(), ConnectChecker {
         hasStreamStarted = true
         stopTunnels()
         val onReady: (Int) -> Unit = { localPort ->
-            val srtUrl = "srt://127.0.0.1:${localPort}/publish:${sanitizedName}"
+            val latencyParam = if (latencyAuto) "" else "?latency=${latencyMs * 1000}"
+            val srtUrl = "srt://127.0.0.1:${localPort}/publish:${sanitizedName}${latencyParam}"
             logMessage("Tunnel ready -> $srtUrl")
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
@@ -589,7 +599,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                 startP2PAndStream(ip, port.ifBlank { "meeting" }, sanitizedName)
 
                 var waitMs = 0L
-                while (waitMs < 4000L && isActive && !userRequestedStop) {
+                while (waitMs < 12_000L && isActive && !userRequestedStop) {
                     if (streamState.value is StreamState.Streaming) {
                         logMessage("Reconnection successful!")
                         return@launch

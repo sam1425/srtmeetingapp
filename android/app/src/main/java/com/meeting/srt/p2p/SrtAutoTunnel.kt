@@ -19,9 +19,10 @@ class SrtAutoTunnel(
     private val udpFailed = AtomicBoolean(false)
     private val rtcFailed = AtomicBoolean(false)
 
-    private var udpTunnel: SrtDirectUdpTunnel? = null
-    private var rtcTunnel: SrtP2PTunnel? = null
-    private var headStartJob: Job? = null
+    @Volatile private var udpTunnel: SrtDirectUdpTunnel? = null
+    @Volatile private var rtcTunnel: SrtP2PTunnel? = null
+    @Volatile private var headStartJob: Job? = null
+    private val tunnelLock = Any()
 
     fun start(
         signalingUrl: String,
@@ -48,7 +49,13 @@ class SrtAutoTunnel(
 
             onLog("AutoTunnel: starting WebRTC+TURN backup...")
             val rtc = SrtP2PTunnel(context, scope)
-            rtcTunnel = rtc
+            synchronized(tunnelLock) {
+                if (stopped.get() || winnerPicked.get()) {
+                    rtc.stop()
+                    return
+                }
+                rtcTunnel = rtc
+            }
             rtc.start(
                 signalingUrl = signalingUrl,
                 room = room,
@@ -76,12 +83,6 @@ class SrtAutoTunnel(
             )
         }
 
-        // 250ms head start for raw Direct STUN UDP
-        headStartJob = scope.launch {
-            delay(250)
-            launchWebRtcFallback()
-        }
-
         udp.start(
             signalingUrl = signalingUrl,
             room = room,
@@ -92,6 +93,14 @@ class SrtAutoTunnel(
                 headStartJob?.cancel()
                 udp.stop()
                 launchWebRtcFallback()
+            },
+            onOfferSent = {
+                // Start 350ms backup timer only after WebSocket + STUN Cone-NAT check complete
+                headStartJob?.cancel()
+                headStartJob = scope.launch {
+                    delay(350)
+                    launchWebRtcFallback()
+                }
             },
             onReady = { port ->
                 if (winnerPicked.compareAndSet(false, true)) {
@@ -123,11 +132,13 @@ class SrtAutoTunnel(
 
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
-        headStartJob?.cancel()
-        headStartJob = null
-        udpTunnel?.stop()
-        udpTunnel = null
-        rtcTunnel?.stop()
-        rtcTunnel = null
+        synchronized(tunnelLock) {
+            headStartJob?.cancel()
+            headStartJob = null
+            udpTunnel?.stop()
+            udpTunnel = null
+            rtcTunnel?.stop()
+            rtcTunnel = null
+        }
     }
 }

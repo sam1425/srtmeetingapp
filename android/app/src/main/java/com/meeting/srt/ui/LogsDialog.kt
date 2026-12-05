@@ -58,9 +58,10 @@ private fun classifyLog(message: String): LogCategory {
     }
 }
 
+private val LOG_LINE_REGEX = Regex("^\\[(.*?)\\]\\s*(.*)$")
+
 private fun parseLogLine(line: String): ParsedLog {
-    val regex = Regex("^\\[(.*?)\\]\\s*(.*)$")
-    val match = regex.find(line)
+    val match = LOG_LINE_REGEX.find(line)
     return if (match != null) {
         val (time, msg) = match.destructured
         ParsedLog(timestamp = time, message = msg, category = classifyLog(msg))
@@ -232,19 +233,6 @@ fun LogsDialog(
                             }
                         }
                     }
-
-                    // Invisible strip on the left side where timestamps reside for easy long-press clearing
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .fillMaxHeight()
-                            .width(85.dp)
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onLongPress = { triggerClearLogs() }
-                                )
-                            }
-                    )
                 }
             }
         }
