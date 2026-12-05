@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -52,7 +51,6 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
 
     // ── Reactive state ──────────────────────────────────────────────────
-    private val activeProfile = mutableStateOf("High")
     val streamState = mutableStateOf<StreamState>(StreamState.Idle)
     val isAudioEnabledState = mutableStateOf(true)
     val logs = mutableStateListOf<String>()
@@ -85,7 +83,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     // ── Network quality tracking ────────────────────────────────────────
     private var qualityPollJob: Job? = null
     @Volatile private var lastActualBitrate = 0L
-    private fun targetBitrate(): Int = dimensionsForProfile(activeProfile.value).third
+    private fun targetBitrate(): Int = dimensionsForProfile(selectedProfile).third
     companion object {
         private val dateFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
         private const val MAX_RECONNECT_ATTEMPTS = 5
@@ -110,21 +108,19 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     // ── Audio device management ─────────────────────────────────────────
 
-    private val audioDeviceCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-                if (addedDevices.any { it.isSource }) {
-                    checkAudioInputDevices()
-                }
-            }
-
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-                if (removedDevices.any { it.isSource }) {
-                    checkAudioInputDevices()
-                }
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (addedDevices.any { it.isSource }) {
+                checkAudioInputDevices()
             }
         }
-    } else null
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            if (removedDevices.any { it.isSource }) {
+                checkAudioInputDevices()
+            }
+        }
+    }
 
     private fun isExternalMic(device: AudioDeviceInfo): Boolean {
         if (!device.isSource) return false
@@ -138,7 +134,6 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     }
 
     private fun checkAudioInputDevices() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
         val externalMic = inputs.firstOrNull { isExternalMic(it) }
         if (externalMic != null) {
@@ -231,7 +226,6 @@ class MainActivity : ComponentActivity(), ConnectChecker {
                         onDirectUdpModeChange = { directUdpMode = it },
                         onProfileChange = {
                             selectedProfile = it
-                            activeProfile.value = it
                             encodersReady = false
                             val (w, h, br) = dimensionsForProfile(it)
                             logMessage("Selected profile: $it (${w}x${h}, ${br / 1024} Kbps)")
@@ -275,21 +269,13 @@ class MainActivity : ComponentActivity(), ConnectChecker {
 
     override fun onStart() {
         super.onStart()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            audioDeviceCallback?.let {
-                audioManager.registerAudioDeviceCallback(it, Handler(Looper.getMainLooper()))
-            }
-        }
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         checkAudioInputDevices()
     }
 
     override fun onStop() {
         super.onStop()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            audioDeviceCallback?.let {
-                audioManager.unregisterAudioDeviceCallback(it)
-            }
-        }
+        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
     }
 
     override fun onResume() {
@@ -353,7 +339,7 @@ class MainActivity : ComponentActivity(), ConnectChecker {
     // ── Camera & encoders ──────────────────────────────────────────────
 
     private fun prepareEncoders(): Boolean {
-        val (w, h, br) = dimensionsForProfile(activeProfile.value)
+        val (w, h, br) = dimensionsForProfile(selectedProfile)
         if (srtCamera2?.prepareVideo(w, h, 30, br, 0) == true &&
             srtCamera2?.prepareAudio(128 * 1024, 44100, true, true, true) == true) {
             logMessage("Encoders ready: ${w}x${h} @ ${br / 1024} Kbps.")

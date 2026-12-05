@@ -7,10 +7,5 @@
 -keep class com.pedro.** { *; }
 -keepclassmembers class com.pedro.** { *; }
 
-# Keep SRT & native JNI wrapper classes
--keep class com.iamhabib.srt.** { *; }
--keepclassmembers class com.iamhabib.srt.** { *; }
-
 # Suppress warnings from optional dependencies
 -dontwarn com.pedro.**
--dontwarn com.iamhabib.srt.**

@@ -14,6 +14,7 @@
 # Ignore compiled binaries and local state
 /pc-bridge/srt-bridge
 /pc-bridge/mediamtx
+/pc-bridge/pc-bridge
 /signaling-worker/.wrangler
 /signaling-worker/node_modules
 
