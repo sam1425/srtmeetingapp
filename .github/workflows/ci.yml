@@ -35,6 +35,23 @@ jobs:
       - name: Build
         run: go build -v ./...
 
+  pc-bridge-windows:
+    name: PC Bridge (Go, Windows)
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: pc-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: pc-bridge/go.sum
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build -o srt-bridge.exe .
+
   signaling-worker:
     name: Signaling Worker (JS)
     runs-on: ubuntu-24.04
