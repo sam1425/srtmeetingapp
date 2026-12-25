@@ -74,6 +74,8 @@ java scripts/TestUdpPunch.java wss://srt-meeting.sadasipa.workers.dev/ws meeting
 ## Documentation
 
 - [P2P CGNAT Architecture](docs/p2p_architecture.md) — `SrtAutoTunnel`, Direct STUN UDP vs. WebRTC DataChannel/TURN, and `pc-bridge` design
+- [Testing and Mutation Testing](docs/TESTING.md) — routine checks and local Go mutation testing
+- [Security Guidelines](docs/SECURITY.md) — deployment boundaries and release requirements
 - [Android Client Specification](docs/android_client_specification.md) — RootEncoder setup, profiles, and UI
 - [Design Updates](docs/design_updates.md) — UI/UX changes
 - [Legacy OBS C++ Plugin Specification](docs/obs_srt_meeting_specification.md) — historical reference for the previous C++ broker
